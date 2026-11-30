@@ -1,6 +1,10 @@
+import {HttpTestingController} from '@angular/common/http/testing';
 import {TestBed} from '@angular/core/testing';
+import {provideApiTesting} from '../api/api-testing.providers';
 import {DEFAULT_USER_PREFERENCES} from '../constants/default-user-preferences.constant';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
+import {SessionStateService} from '../services/session-state.service';
+import {AuthTokenStore} from './auth-token.store';
 import {UserPreferencesStore} from './user-preferences.store';
 
 describe('UserPreferencesStore', () => {
@@ -147,5 +151,108 @@ describe('UserPreferencesStore', () => {
 
     expect(restored.hideReversal()).toBe(DEFAULT_USER_PREFERENCES.movements.hideReversal);
     expect(restored.theme()).toBe('dark');
+  });
+});
+
+describe('UserPreferencesStore API session', () => {
+  const BASE_URL = 'https://api.example.com/api';
+  const serverPreferences = {
+    theme: 'dark',
+    pwaBannerDismissedAt: '2026-01-01T00:00:00.000Z',
+    accounts: {hideBalance: true},
+    movements: {hideReversal: false},
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  let httpTesting: HttpTestingController;
+  let store: InstanceType<typeof UserPreferencesStore>;
+  let tokens: InstanceType<typeof AuthTokenStore>;
+  let events: SessionStateService;
+
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({providers: [provideApiTesting()]});
+    httpTesting = TestBed.inject(HttpTestingController);
+    tokens = TestBed.inject(AuthTokenStore);
+    events = TestBed.inject(SessionStateService);
+    store = TestBed.inject(UserPreferencesStore);
+  });
+
+  afterEach(() => {
+    httpTesting?.verify();
+    document.documentElement.classList.remove('dark');
+  });
+
+  const authenticate = (): void => {
+    tokens.setTokens({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      expiresIn: 900,
+      refreshExpiresIn: 1800,
+    });
+  };
+
+  const flushHydration = (): void => {
+    httpTesting.expectOne(`${BASE_URL}/preferences`).flush({data: serverPreferences, error: null});
+  };
+
+  it('hydrates from /preferences when a session is restored on startup', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({providers: [provideApiTesting()]});
+    httpTesting = TestBed.inject(HttpTestingController);
+    tokens = TestBed.inject(AuthTokenStore);
+    events = TestBed.inject(SessionStateService);
+    authenticate();
+    store = TestBed.inject(UserPreferencesStore);
+
+    flushHydration();
+
+    expect(store.theme()).toBe('dark');
+    expect(store.hideBalance()).toBe(true);
+    expect(store.hideReversal()).toBe(false);
+    expect(store.isPwaBannerDismissed()).toBe(true);
+    expect(store.isLoading()).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+
+  it('hydrates immediately after sign-in', () => {
+    authenticate();
+    events.notifySignedIn();
+
+    flushHydration();
+
+    expect(store.theme()).toBe('dark');
+    expect(store.hideBalance()).toBe(true);
+  });
+
+  it('pushes updates through PATCH /preferences and commits the server response', () => {
+    authenticate();
+    events.notifySignedIn();
+    flushHydration();
+
+    store.setTheme('system');
+    const request = httpTesting.expectOne(`${BASE_URL}/preferences`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({theme: 'system'});
+    request.flush({
+      data: {...serverPreferences, theme: 'system'},
+      error: null,
+    });
+
+    expect(store.theme()).toBe('system');
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toBeNull();
+  });
+
+  it('falls back to device preferences after sign-out', () => {
+    localStorage.setItem(
+      LOCAL_STORAGE_KEYS.userPreferences,
+      JSON.stringify({...DEFAULT_USER_PREFERENCES, theme: 'light'}),
+    );
+    events.notifySignedOut();
+
+    expect(store.theme()).toBe('light');
+    expect(store.preferences()).toEqual(DEFAULT_USER_PREFERENCES);
   });
 });

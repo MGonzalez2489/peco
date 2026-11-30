@@ -20,6 +20,14 @@ export const settingsRoutes: Routes = [
       {path: 'preferences', redirectTo: 'theme', pathMatch: 'full'},
       {path: 'data-backup', redirectTo: 'data', pathMatch: 'full'},
       {
+        path: 'account',
+        title: 'Mi cuenta',
+        loadComponent: () =>
+          import('./components/account-settings/account-settings.component').then(
+            (m) => m.AccountSettingsComponent,
+          ),
+      },
+      {
         path: 'theme',
         title: 'Preferencias',
         loadComponent: () =>

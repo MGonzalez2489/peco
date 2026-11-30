@@ -1,32 +1,10 @@
 import {HttpErrorResponse, HttpInterceptorFn, HttpRequest} from '@angular/common/http';
 import {inject} from '@angular/core';
-import type {AuthResponse} from '@peco/contracts';
-import {catchError, finalize, Observable, shareReplay, switchMap, tap, throwError} from 'rxjs';
+import {catchError, switchMap, throwError} from 'rxjs';
 import {ApiClientError} from '../models/api-client-error.model';
-import {AuthTokenStore} from '../stores/auth-token.store';
-import {AuthApiService} from './auth-api.service';
+import {SessionService} from '../services/session.service';
 import {SKIP_AUTH} from './contexts/skip-auth.context';
 import {SKIP_AUTO_REFRESH} from './contexts/skip-auto-refresh.context';
-
-let inFlightRefresh: Observable<AuthResponse> | null = null;
-
-const refreshTokens = (
-  api: AuthApiService,
-  store: InstanceType<typeof AuthTokenStore>,
-  refreshToken: string,
-): Observable<AuthResponse> => {
-  if (!inFlightRefresh) {
-    inFlightRefresh = api.refresh({refreshToken}).pipe(
-      tap((auth) => store.setTokens(auth)),
-      finalize(() => {
-        inFlightRefresh = null;
-      }),
-      shareReplay({bufferSize: 1, refCount: false}),
-    );
-  }
-
-  return inFlightRefresh;
-};
 
 const withAccessToken = (
   request: HttpRequest<unknown>,
@@ -38,16 +16,15 @@ const withAccessToken = (
     context: retried ? request.context.set(SKIP_AUTO_REFRESH, true) : request.context,
   });
 
-/** Attaches the bearer token and rotates it once when the API rejects it. */
+/** Attaches the bearer token and delegates a single 401 rotation to the session. */
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
-  const store = inject(AuthTokenStore);
-  const authApi = inject(AuthApiService);
+  const session = inject(SessionService);
 
   if (request.context.get(SKIP_AUTH)) {
     return next(request);
   }
 
-  const accessToken = store.accessToken();
+  const accessToken = session.accessToken;
   const sent = accessToken ? withAccessToken(request, accessToken, false) : request;
 
   return next(sent).pipe(
@@ -58,19 +35,14 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
           : error instanceof HttpErrorResponse
             ? error.status
             : 0;
-      const refreshToken = store.refreshToken();
 
-      if (status !== 401 || request.context.get(SKIP_AUTO_REFRESH) || !refreshToken) {
+      if (status !== 401 || request.context.get(SKIP_AUTO_REFRESH) || !session.hasRefreshToken()) {
         return throwError(() => error);
       }
 
-      return refreshTokens(authApi, store, refreshToken).pipe(
-        switchMap((auth) => next(withAccessToken(request, auth.accessToken, true))),
-        catchError((refreshError: unknown) => {
-          store.clear();
-          return throwError(() => refreshError);
-        }),
-      );
+      return session
+        .refreshTokens()
+        .pipe(switchMap((auth) => next(withAccessToken(request, auth.accessToken, true))));
     }),
   );
 };

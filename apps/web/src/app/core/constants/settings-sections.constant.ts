@@ -2,6 +2,13 @@ import {SettingsSection} from '../models/settings-section.model';
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
+    path: 'account',
+    title: 'Mi cuenta',
+    description: 'Perfil, contraseña y cierre de sesión',
+    icon: 'user',
+    categoryGroup: 'Preferencias',
+  },
+  {
     path: 'theme',
     title: 'Preferencias',
     description: 'Tema y preferencias del dispositivo',
@@ -18,7 +25,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     path: 'data',
     title: 'Datos y copias',
-    description: 'Exportar e importar respaldos JSON',
+    description: 'Descargar tus datos desde el servidor',
     icon: 'save',
     categoryGroup: 'Datos y seguridad',
   },

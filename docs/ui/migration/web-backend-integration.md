@@ -570,7 +570,8 @@ The implemented backend policy (D22) is:
 The client must therefore:
 
 1. Store the token pair in a dedicated session service, not in business
-   `localStorage` keys.
+   `localStorage` keys. The pair is mirrored to `sessionStorage` under the
+   dedicated `peco.session` key so a reload in the same tab keeps the session.
 2. Attach the access token to protected requests.
 3. On a 401, attempt exactly one refresh, replace the token pair, and retry the
    original request once.
@@ -578,7 +579,10 @@ The client must therefore:
    the old refresh token.
 5. Call logout explicitly so the server can revoke the active token row.
 6. Clear all in-memory business caches on login, logout, user deletion and
-   session invalidation.
+   session invalidation. `SessionCacheService` is instantiated eagerly by the
+   root component and listens to `SessionStateService.changed$`; caches are
+   reset on every transition and reloaded from device data after sign-in until
+   Phase 2 replaces those loads with API-backed store loads.
 
 Logout returns `204` but is not bodyless: send the active `refreshToken` in the
 `RefreshRequestDto` body together with the bearer token. Forgot-password and
@@ -597,6 +601,9 @@ Add an authenticated shell and guards:
   periods and reports.
 - Unauthenticated access to a protected route redirects to login.
 - Authenticated access to a public auth route redirects to the dashboard.
+- `AuthenticatedShellComponent` owns the sidebar, navbar, page outlet and the
+  capture modal; the root component only renders the shell for non-public
+  routes plus the global banners and error alert.
 - Route data loading must tolerate loading/error call states instead of assuming
   synchronous local stores.
 
@@ -909,12 +916,12 @@ signals.
 ### Phase 1 — Authentication and shell
 
 - [x] done — Implement auth routes and forms with reactive forms.
-- [ ] Implement session service and refresh flow.
-- [ ] Add route guards and authenticated shell.
-- [ ] Wire logout, profile, password change, delete and export.
-- [ ] Hydrate `/preferences` immediately after login so theme, privacy and PWA
-      banner behavior work before feature stores load.
-- [ ] Clear caches on session changes.
+- [x] done — Implement session service and refresh flow.
+- [x] done — Add route guards and authenticated shell.
+- [x] done — Wire logout, profile, password change, delete and export.
+- [x] done — Hydrate `/preferences` immediately after login so theme, privacy and
+      PWA banner behavior work before feature stores load.
+- [x] done — Clear caches on session changes.
 
 ### Phase 2 — Core catalogs and accounts
 

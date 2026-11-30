@@ -431,6 +431,17 @@ export const ScheduledTransactionsStore = signalStore(
         advanceOccurrence(id);
         return true;
       },
+      reset(): void {
+        patchState(store, {
+          scheduledTransactions: [],
+          isLoading: false,
+          timeframeFilterDays: DEFAULT_TIMEFRAME_DAYS,
+          searchQuery: '',
+          typeFilter: 'ALL',
+          selectedCategoryId: null,
+        });
+        patchState(store, setLoaded());
+      },
       resetError(): void {
         patchState(store, setLoaded());
       },

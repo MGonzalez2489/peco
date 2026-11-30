@@ -149,6 +149,10 @@ export const AccountsStore = signalStore(
       selectAccount(id: string | null): void {
         patchState(store, {selectedAccountId: id});
       },
+      reset(): void {
+        patchState(store, {accounts: [], selectedAccountId: null});
+        patchState(store, setLoaded());
+      },
       resetError(): void {
         patchState(store, setLoaded());
       },

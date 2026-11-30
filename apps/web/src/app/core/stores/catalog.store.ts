@@ -154,6 +154,10 @@ export const CatalogStore = signalStore(
 
         return true;
       },
+      reset(): void {
+        patchState(store, {categories: []});
+        patchState(store, setLoaded());
+      },
       resetError(): void {
         patchState(store, setLoaded());
       },

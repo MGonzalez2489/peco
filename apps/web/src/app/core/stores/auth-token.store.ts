@@ -1,6 +1,5 @@
 import {computed} from '@angular/core';
 import {patchState, signalStore, withComputed, withMethods, withState} from '@ngrx/signals';
-import type {AuthResponse} from '@peco/contracts';
 import {AuthTokenState} from '../models/auth-token-state.model';
 
 const INITIAL_STATE: AuthTokenState = {
@@ -10,7 +9,7 @@ const INITIAL_STATE: AuthTokenState = {
   refreshExpiresIn: 0,
 };
 
-/** Minimal in-memory token holder; Phase 1 will add persistence to the session service. */
+/** In-memory token state owned exclusively by `SessionService`. */
 export const AuthTokenStore = signalStore(
   {providedIn: 'root'},
   withState(INITIAL_STATE),
@@ -19,13 +18,8 @@ export const AuthTokenStore = signalStore(
     hasRefreshToken: computed(() => !!refreshToken()),
   })),
   withMethods((store) => ({
-    setTokens(auth: AuthResponse): void {
-      patchState(store, {
-        accessToken: auth.accessToken,
-        refreshToken: auth.refreshToken,
-        expiresIn: auth.expiresIn,
-        refreshExpiresIn: auth.refreshExpiresIn,
-      });
+    setTokens(tokens: AuthTokenState): void {
+      patchState(store, {...tokens});
     },
     clear(): void {
       patchState(store, INITIAL_STATE);

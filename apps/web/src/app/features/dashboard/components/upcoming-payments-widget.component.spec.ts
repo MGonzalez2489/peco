@@ -44,6 +44,10 @@ describe('UpcomingPaymentsWidgetComponent', () => {
   };
 
   beforeEach(() => {
+    // Freeze "today" mid-month so overdue and upcoming dates stay in the same
+    // period regardless of the day the suite runs on.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-15T12:00:00.000Z'));
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [UpcomingPaymentsWidgetComponent],
@@ -60,6 +64,8 @@ describe('UpcomingPaymentsWidgetComponent', () => {
     scheduledStore = TestBed.inject(ScheduledTransactionsStore);
     accountsStore = TestBed.inject(AccountsStore);
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it('limits the pending list to five items', () => {
     for (let index = 0; index < 7; index++) {

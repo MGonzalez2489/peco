@@ -145,6 +145,9 @@ export const PeriodSnapshotsStore = signalStore(
 
         return created.length;
       },
+      reset(): void {
+        patchState(store, {snapshots: [], isLoading: false});
+      },
     };
   }),
   withHooks({

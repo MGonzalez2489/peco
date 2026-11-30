@@ -4,7 +4,7 @@ import {of, throwError} from 'rxjs';
 import {AuthApiService} from '@core/api/auth-api.service';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
 import {ApiErrorPresenterService} from '@core/services/api-error-presenter.service';
-import {AuthTokenStore} from '@core/stores/auth-token.store';
+import {SessionService} from '@core/services/session.service';
 import {LoginComponent} from './login.component';
 
 const auth = {
@@ -23,9 +23,11 @@ const auth = {
 
 describe('LoginComponent', () => {
   let authApi: {login: ReturnType<typeof vi.fn>};
+  let session: {signIn: ReturnType<typeof vi.fn>};
 
   beforeEach(() => {
     authApi = {login: vi.fn()};
+    session = {signIn: vi.fn()};
 
     TestBed.configureTestingModule({
       imports: [LoginComponent],
@@ -33,6 +35,7 @@ describe('LoginComponent', () => {
         provideRouter([]),
         provideAppIcons(),
         {provide: AuthApiService, useValue: authApi},
+        {provide: SessionService, useValue: session},
       ],
     });
   });
@@ -90,7 +93,7 @@ describe('LoginComponent', () => {
       email: 'user@example.com',
       password: 'correct horse',
     });
-    expect(TestBed.inject(AuthTokenStore).accessToken()).toBe('access-token');
+    expect(session.signIn).toHaveBeenCalledWith(auth);
     expect(navigate).toHaveBeenCalledWith('/dashboard');
   });
 

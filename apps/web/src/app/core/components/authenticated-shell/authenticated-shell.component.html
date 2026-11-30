@@ -1,0 +1,43 @@
+<div
+  class="min-h-dvh bg-slate-50 text-slate-900 selection:bg-indigo-500/20 dark:bg-slate-950 dark:text-slate-100"
+>
+  <app-sidebar
+    [isOpen]="mobileMenuOpen()"
+    [collapsed]="sidebarCollapsed()"
+    (closed)="mobileMenuOpen.set(false)"
+  />
+
+  <div
+    class="transition-[padding] duration-200"
+    [class]="sidebarCollapsed() ? 'md:pl-0' : 'md:pl-64'"
+  >
+    <app-navbar
+      [menuOpen]="mobileMenuOpen()"
+      [sidebarCollapsed]="sidebarCollapsed()"
+      (capture)="modalOpen.set(true)"
+      (toggleMenu)="mobileMenuOpen.update((open) => !open)"
+      (toggleSidebar)="sidebarCollapsed.update((collapsed) => !collapsed)"
+    />
+
+    <main
+      id="content"
+      tabindex="-1"
+      class="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 focus:outline-none md:pb-10 md:pt-6"
+    >
+      <router-outlet />
+    </main>
+  </div>
+
+  <button
+    type="button"
+    (click)="modalOpen.set(true)"
+    [disabled]="isPastPeriod()"
+    [attr.title]="isPastPeriod() ? 'No puedes registrar movimientos en un período cerrado' : null"
+    class="fixed bottom-6 right-6 z-30 inline-flex h-14 w-14 items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-600/40 transition hover:bg-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-600 md:hidden dark:focus-visible:ring-offset-slate-950"
+    aria-label="Registrar movimiento"
+  >
+    <app-nav-icon name="plus" sizeClass="h-6 w-6" />
+  </button>
+</div>
+
+<app-movement-form-modal [isOpen]="modalOpen()" (closed)="modalOpen.set(false)" />

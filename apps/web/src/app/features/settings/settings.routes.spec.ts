@@ -1,12 +1,18 @@
 import {TestBed} from '@angular/core/testing';
 import {Router, provideRouter} from '@angular/router';
+import {SessionService} from '../../core/services/session.service';
 import {routes} from '../../app.routes';
 
 describe('settings routes', () => {
   let router: Router;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({providers: [provideRouter(routes)]});
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        {provide: SessionService, useValue: {isAuthenticated: () => true}},
+      ],
+    });
     router = TestBed.inject(Router);
   });
 

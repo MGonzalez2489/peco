@@ -1,0 +1,193 @@
+<section aria-labelledby="account-settings-title" class="space-y-8">
+  <div>
+    <h2
+      id="account-settings-title"
+      class="hidden text-lg font-bold tracking-tight text-slate-900 md:block dark:text-white"
+    >
+      Mi cuenta
+    </h2>
+    <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+      Administra tus datos personales, tu contraseña y el acceso a Peco.
+    </p>
+  </div>
+
+  <div class="space-y-2">
+    <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Perfil</h3>
+    <div
+      class="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"
+    >
+      <div class="p-4">
+        <p class="text-xs font-medium text-slate-500 dark:text-slate-400">Correo electrónico</p>
+        <p class="mt-0.5 text-sm font-semibold text-slate-900 dark:text-white">{{ email }}</p>
+      </div>
+      <form class="space-y-3 p-4" (ngSubmit)="saveProfile()">
+        <label
+          for="account-name"
+          class="block text-sm font-medium text-slate-700 dark:text-slate-300"
+        >
+          Nombre visible
+        </label>
+        <input
+          id="account-name"
+          type="text"
+          autocomplete="name"
+          maxlength="80"
+          [formControl]="profileForm.controls.name"
+          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        />
+        @if (errorFor(profileForm.controls.name); as error) {
+          <p class="text-xs font-medium text-rose-600 dark:text-rose-400">{{ error }}</p>
+        }
+        <div class="flex items-center gap-3">
+          <button
+            type="submit"
+            [disabled]="savingProfile()"
+            class="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-slate-900"
+          >
+            <app-icon name="user" size="16" />
+            {{ savingProfile() ? 'Guardando…' : 'Guardar cambios' }}
+          </button>
+          @if (profileSaved()) {
+            <p role="status" class="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+              Cambios guardados.
+            </p>
+          }
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="space-y-2">
+    <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Contraseña</h3>
+    <form
+      class="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"
+      (ngSubmit)="changePassword()"
+    >
+      <div class="space-y-3 p-4">
+        <label
+          for="current-password"
+          class="block text-sm font-medium text-slate-700 dark:text-slate-300"
+        >
+          Contraseña actual
+        </label>
+        <input
+          id="current-password"
+          type="password"
+          autocomplete="current-password"
+          [formControl]="passwordForm.controls.currentPassword"
+          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        />
+        @if (errorFor(passwordForm.controls.currentPassword); as error) {
+          <p class="text-xs font-medium text-rose-600 dark:text-rose-400">{{ error }}</p>
+        }
+
+        <label
+          for="new-password"
+          class="block text-sm font-medium text-slate-700 dark:text-slate-300"
+        >
+          Nueva contraseña
+        </label>
+        <input
+          id="new-password"
+          type="password"
+          autocomplete="new-password"
+          [formControl]="passwordForm.controls.newPassword"
+          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        />
+        @if (errorFor(passwordForm.controls.newPassword); as error) {
+          <p class="text-xs font-medium text-rose-600 dark:text-rose-400">{{ error }}</p>
+        }
+
+        <div class="flex items-center gap-3">
+          <button
+            type="submit"
+            [disabled]="changingPassword()"
+            class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 dark:focus-visible:ring-offset-slate-900"
+          >
+            {{ changingPassword() ? 'Actualizando…' : 'Actualizar contraseña' }}
+          </button>
+          @if (passwordChanged()) {
+            <p role="status" class="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+              Contraseña actualizada.
+            </p>
+          }
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div class="space-y-2">
+    <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Sesión</h3>
+    <div
+      class="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"
+    >
+      <button
+        type="button"
+        (click)="logout()"
+        class="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-slate-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 dark:hover:bg-slate-800"
+      >
+        <span
+          aria-hidden="true"
+          class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
+        >
+          <app-icon name="log-out" size="16" class="h-4 w-4 text-slate-600 dark:text-slate-300" />
+        </span>
+        <span class="min-w-0">
+          <span class="block text-sm font-semibold text-slate-900 dark:text-white">
+            Cerrar sesión
+          </span>
+          <span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+            Revoca el acceso en este dispositivo.
+          </span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <div
+    class="space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-500/30 dark:bg-rose-500/10"
+  >
+    <h3 class="text-sm font-semibold text-rose-900 dark:text-rose-200">Eliminar cuenta</h3>
+    <p class="text-sm text-rose-700 dark:text-rose-300">
+      Elimina tu cuenta y todos tus datos. Esta acción no se puede deshacer.
+    </p>
+    <form class="mt-3 space-y-3" (ngSubmit)="requestDelete()">
+      <label
+        for="delete-password"
+        class="block text-sm font-medium text-rose-900 dark:text-rose-200"
+      >
+        Confirma con tu contraseña
+      </label>
+      <input
+        id="delete-password"
+        type="password"
+        autocomplete="current-password"
+        [formControl]="deleteForm.controls.password"
+        class="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-rose-500/40 dark:bg-slate-950 dark:text-white"
+      />
+      @if (errorFor(deleteForm.controls.password); as error) {
+        <p class="text-xs font-medium text-rose-600 dark:text-rose-400">{{ error }}</p>
+      }
+      <button
+        type="submit"
+        [disabled]="deletingAccount()"
+        class="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-slate-900"
+      >
+        <app-icon name="trash-2" size="16" />
+        {{ deletingAccount() ? 'Eliminando…' : 'Eliminar mi cuenta' }}
+      </button>
+    </form>
+  </div>
+</section>
+
+<app-confirm-modal
+  [isOpen]="showDeleteConfirm()"
+  title="Eliminar cuenta"
+  confirmLabel="Sí, eliminar mi cuenta"
+  cancelLabel="Cancelar"
+  [danger]="true"
+  (confirmed)="confirmDelete()"
+  (dismissed)="cancelDelete()"
+>
+  <p>Se borrarán tu cuenta y todos tus datos. Esta operación no se puede deshacer.</p>
+</app-confirm-modal>

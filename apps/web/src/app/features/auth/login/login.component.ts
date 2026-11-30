@@ -6,7 +6,7 @@ import {AuthApiService} from '@core/api/auth-api.service';
 import {AUTH_VALIDATORS} from '@core/constants';
 import {AppIconComponent} from '@shared/components/app-icon/app-icon.component';
 import {ApiErrorPresenterService} from '@core/services/api-error-presenter.service';
-import {AuthTokenStore} from '@core/stores/auth-token.store';
+import {SessionService} from '@core/services/session.service';
 import {authControlError} from '@core/utils';
 import {AuthLayoutComponent} from '../auth-layout/auth-layout.component';
 
@@ -20,7 +20,7 @@ import {AuthLayoutComponent} from '../auth-layout/auth-layout.component';
 export class LoginComponent {
   private readonly fb = inject(FormBuilder);
   private readonly authApi = inject(AuthApiService);
-  private readonly tokenStore = inject(AuthTokenStore);
+  private readonly session = inject(SessionService);
   private readonly errorPresenter = inject(ApiErrorPresenterService);
   private readonly router = inject(Router);
 
@@ -46,7 +46,7 @@ export class LoginComponent {
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe({
         next: (auth) => {
-          this.tokenStore.setTokens(auth);
+          this.session.signIn(auth);
           void this.router.navigateByUrl('/dashboard');
         },
         error: (error: unknown) => this.errorPresenter.present(error),

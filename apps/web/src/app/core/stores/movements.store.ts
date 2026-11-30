@@ -390,6 +390,10 @@ export const MovementsStore = signalStore(
           patchState(store, {filters: {...store.filters(), categoryId: ''}});
         }
       },
+      reset(): void {
+        patchState(store, {movements: [], filters: INITIAL_FILTERS});
+        patchState(store, setLoaded());
+      },
       resetError(): void {
         patchState(store, setLoaded());
       },
