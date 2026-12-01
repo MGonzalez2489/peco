@@ -48,7 +48,7 @@
           for="cat-balance"
           class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
         >
-          {{ account() ? 'Saldo actual' : 'Saldo inicial' }}
+          {{ account() ? 'Saldo actual (solo lectura)' : 'Saldo inicial' }}
         </label>
         <input
           id="cat-balance"
@@ -70,7 +70,7 @@
           <p class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ error }}</p>
         } @else if (account()) {
           <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Si lo modificas, se registrará un movimiento de ajuste en tu historial.
+            El saldo se actualiza al registrar movimientos; no se puede editar desde aquí.
           </p>
         }
       </div>

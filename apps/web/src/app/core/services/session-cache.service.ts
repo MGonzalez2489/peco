@@ -11,8 +11,9 @@ import {SessionStateService} from './session-state.service';
 
 /**
  * Eagerly instantiated from the root component so every session transition
- * drops business data before another user can observe it. Phase 1 still reads
- * device data after sign-in; Phase 2 replaces that reload with API-backed loads.
+ * drops business data before another user can observe it. Accounts and catalogs
+ * now reload from the API through their stores; the remaining feature stores
+ * are still device-backed until their own migration phases.
  */
 @Injectable({providedIn: 'root'})
 export class SessionCacheService {

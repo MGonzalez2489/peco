@@ -8,6 +8,7 @@ export * from './health-status.type';
 export * from './backup-import-selection.type';
 export * from './balance-operation.type';
 export * from './category-apply-type.type';
+export * from './category-draft.type';
 export * from './category-icon-option.type';
 export * from './category-color-option.type';
 export * from './movement-filter-type.type';

@@ -3,8 +3,11 @@ import {provideRouter} from '@angular/router';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '@core/constants';
 import {CreateScheduledTransactionDto} from '@core/dtos/create-scheduled-transaction.dto';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {AccountsStore} from '@core/stores/accounts.store';
-import {CatalogStore} from '@core/stores/catalog.store';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {MovementsStore} from '@core/stores/movements.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
@@ -54,8 +57,8 @@ describe('UpcomingPaymentsWidgetComponent', () => {
       providers: [
         provideRouter([]),
         provideAppIcons(),
-        AccountsStore,
-        CatalogStore,
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
         MovementsStore,
         ScheduledTransactionsStore,
       ],

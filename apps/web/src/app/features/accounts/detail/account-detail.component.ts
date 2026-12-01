@@ -153,16 +153,15 @@ export class AccountDetailComponent {
     const account = this.accountToDelete();
     if (!account) return;
 
-    if (account.currentBalance !== 0) {
-      const destination = this.transferDestination();
-      if (!destination || destination === account.id) return;
-      this.movementsStore.deleteAccount(account.id, destination);
-    } else {
-      this.movementsStore.deleteAccount(account.id);
-    }
+    const destination = account.currentBalance !== 0 ? this.transferDestination() : undefined;
+    if (account.currentBalance !== 0 && (!destination || destination === account.id)) return;
 
-    this.accountToDelete.set(null);
-    void this.router.navigate(['/accounts']);
+    this.accountsStore.deleteAccount(account.id, destination).subscribe((deleted) => {
+      if (!deleted) return;
+
+      this.accountToDelete.set(null);
+      void this.router.navigate(['/accounts']);
+    });
   }
 
   cancelDeleteAccount(): void {

@@ -1,4 +1,4 @@
-import {computed, inject, Injector} from '@angular/core';
+import {computed, inject} from '@angular/core';
 import {
   setError,
   setLoaded,
@@ -6,32 +6,39 @@ import {
   withCallState,
   withDevtools,
 } from '@angular-architects/ngrx-toolkit';
-import {patchState, signalStore, withComputed, withMethods, withState} from '@ngrx/signals';
-import {ROOT_CATEGORY_ID} from '../constants/root-category-id.constant';
-import {Category} from '../models/category.model';
-import {CatalogStorageService} from '../services/catalog-storage.service';
-import {MovementType} from '../types/movement-type.type';
-import {toCategorySlug} from '../utils/to-category-slug.util';
-import {MovementsStore} from './movements.store';
-import {ScheduledTransactionsStore} from './scheduled-transactions.store';
+import {
+  patchState,
+  signalStore,
+  withComputed,
+  withHooks,
+  withMethods,
+  withState,
+} from '@ngrx/signals';
+import type {CreateCategoryRequest, UpdateCategoryRequest} from '@peco/contracts';
 import {CategoryApplyTypeEnum} from '@peco/enums';
+import {Observable, catchError, map, of, tap} from 'rxjs';
+import {CategoriesApiService} from '../api/categories-api.service';
+import {DEFAULT_CATEGORY_COLOR} from '../constants/default-category-color.constant';
+import {Category} from '../models/category.model';
+import {CategoryDraft} from '../types/category-draft.type';
+import {MovementType} from '../types/movement-type.type';
+import {mapCategoryResponse} from '../utils/map-category-response.util';
+import {AuthTokenStore} from './auth-token.store';
 
 interface CatalogState {
   categories: Category[];
 }
 
-const initialState = (): CatalogState => ({
-  categories: inject(CatalogStorageService).getCategories(),
-});
+const INITIAL_STATE: CatalogState = {
+  categories: [],
+};
 
 export const CatalogStore = signalStore(
   {providedIn: 'root'},
-  withState(initialState),
+  withState(INITIAL_STATE),
   withCallState(),
   withComputed(({categories}) => ({
-    rootCategory: computed(
-      () => categories().find((category) => category.id === ROOT_CATEGORY_ID) ?? null,
-    ),
+    rootCategory: computed(() => categories().find((category) => category.isRoot === true) ?? null),
     incomeCategories: computed(() =>
       categories().filter(
         (category) =>
@@ -50,7 +57,9 @@ export const CatalogStore = signalStore(
     ),
     transferCategory: computed(() =>
       categories().find(
-        (category) => category.applyType === CategoryApplyTypeEnum.TRANSFER.toString(),
+        (category) =>
+          category.isSystem === true &&
+          category.applyType === CategoryApplyTypeEnum.TRANSFER.toString(),
       ),
     ),
     filterableCategories: computed(() =>
@@ -58,12 +67,21 @@ export const CatalogStore = signalStore(
     ),
   })),
   withMethods((store) => {
-    const storage = inject(CatalogStorageService);
-    const injector = inject(Injector);
+    const api = inject(CategoriesApiService);
+    const tokens = inject(AuthTokenStore);
 
     const commit = (categories: Category[]): void => {
       patchState(store, {categories});
-      storage.saveCategories(categories);
+    };
+
+    const upsert = (category: Category): void => {
+      const exists = store.categories().some((item) => item.id === category.id);
+      commit(
+        exists
+          ? store.categories().map((item) => (item.id === category.id ? category : item))
+          : [...store.categories(), category],
+      );
+      patchState(store, setLoaded());
     };
 
     const categoriesForType = (type: MovementType): Category[] => {
@@ -79,18 +97,24 @@ export const CatalogStore = signalStore(
       }
     };
 
-    const isRootCategory = (category: Category): boolean =>
-      category.id === ROOT_CATEGORY_ID || category.isRoot === true;
+    const isRootCategory = (category: Category): boolean => category.isRoot === true;
 
     return {
       loadCatalogs(): void {
-        patchState(store, setLoading());
-        try {
-          commit(storage.getCategories());
+        if (!tokens.isAuthenticated()) {
+          commit([]);
           patchState(store, setLoaded());
-        } catch (error) {
-          patchState(store, setError(error));
+          return;
         }
+
+        patchState(store, setLoading());
+        api.list().subscribe({
+          next: (result) => {
+            commit(result.data.map(mapCategoryResponse));
+            patchState(store, setLoaded());
+          },
+          error: (error: unknown) => patchState(store, setError(error)),
+        });
       },
       categoriesForType,
       defaultCategoryIdFor(type: MovementType): string {
@@ -102,66 +126,55 @@ export const CatalogStore = signalStore(
       categoryById(id: string): Category | null {
         return store.categories().find((category) => category.id === id) ?? null;
       },
-      addCategory(category: Omit<Category, 'id'>): Category | null {
-        try {
-          const displayName = category.displayName.trim();
-          const created: Category = {
-            ...category,
-            id: crypto.randomUUID(),
-            name: toCategorySlug(category.name || displayName),
-            displayName,
-          };
+      addCategory(draft: CategoryDraft): Observable<Category | null> {
+        const body: CreateCategoryRequest = {
+          displayName: draft.displayName.trim(),
+          icon: draft.icon ?? null,
+          color: draft.color || DEFAULT_CATEGORY_COLOR,
+          applyType: draft.applyType,
+        };
 
-          commit([...store.categories(), created]);
-          patchState(store, setLoaded());
-
-          return created;
-        } catch (error) {
-          patchState(store, setError(error));
-          return null;
-        }
-      },
-      updateCategory(
-        id: string,
-        updates: Partial<Pick<Category, 'applyType' | 'color' | 'displayName' | 'icon'>>,
-      ): void {
-        const target = store.categories().find((category) => category.id === id);
-        if (!target || isRootCategory(target) || target.isSystem === true) return;
-
-        commit(
-          store.categories().map((category) =>
-            category.id === id
-              ? {
-                  ...category,
-                  ...updates,
-                  id: category.id,
-                  name: category.name,
-                  isRoot: category.isRoot,
-                }
-              : category,
-          ),
+        return api.create(body).pipe(
+          map(mapCategoryResponse),
+          tap((category) => upsert(category)),
+          catchError((error: unknown) => {
+            patchState(store, setError(error));
+            return of(null);
+          }),
         );
       },
-      deleteCategory(id: string): boolean {
+      updateCategory(id: string, updates: Partial<CategoryDraft>): Observable<Category | null> {
         const target = store.categories().find((category) => category.id === id);
-        if (!target || isRootCategory(target) || target.isSystem === true) return false;
+        if (!target || isRootCategory(target) || target.isSystem === true) return of(null);
 
-        injector.get(ScheduledTransactionsStore).reassignCategoryId(id, ROOT_CATEGORY_ID);
-        injector.get(MovementsStore).reassignCategoryId(id, ROOT_CATEGORY_ID);
+        const body: UpdateCategoryRequest = {};
+        if (updates.displayName !== undefined) body.displayName = updates.displayName.trim();
+        if (updates.icon !== undefined) body.icon = updates.icon;
+        if (updates.color !== undefined) body.color = updates.color || DEFAULT_CATEGORY_COLOR;
+        if (updates.applyType !== undefined) body.applyType = updates.applyType;
 
-        commit(store.categories().filter((category) => category.id !== id));
-        patchState(store, setLoaded());
-
-        return true;
+        return api.update(id, body).pipe(
+          map(mapCategoryResponse),
+          tap((category) => upsert(category)),
+          catchError((error: unknown) => {
+            patchState(store, setError(error));
+            return of(null);
+          }),
+        );
       },
       reset(): void {
-        patchState(store, {categories: []});
+        commit([]);
         patchState(store, setLoaded());
       },
       resetError(): void {
         patchState(store, setLoaded());
       },
     };
+  }),
+  withHooks({
+    onInit(store) {
+      if (inject(AuthTokenStore).isAuthenticated()) store.loadCatalogs();
+    },
   }),
   withDevtools('CatalogStore'),
 );

@@ -16,7 +16,6 @@ import {AccountType} from '../types/account-type.type';
 import {BalanceOperation} from '../types/balance-operation.type';
 import {buildReversalMovement} from '../utils/build-reversal-movement.util';
 import {calculateMovementTotals} from '../utils/calculate-movement-totals.util';
-import {formatCentsToCurrency} from '../utils/format-cents-to-currency.util';
 import {groupMovementsByDate} from '../utils/group-movements-by-date.util';
 import {isReversalMovement} from '../utils/is-reversal-movement.util';
 import {matchesNoteQuery} from '../utils/matches-note-query.util';
@@ -337,23 +336,6 @@ export const MovementsStore = signalStore(
           patchState(store, setError(error));
           return false;
         }
-      },
-      deleteAccount(id: string, targetAccountId?: string): void {
-        const account = accountsStore.accounts().find((item) => item.id === id);
-        if (!account) return;
-
-        if (account.currentBalance !== 0 && targetAccountId && targetAccountId !== id) {
-          registerMovement({
-            accountId: id,
-            categoryId: catalogStore.defaultCategoryIdFor(MovementTypeEnum.TRANSFER.toString()),
-            type: MovementTypeEnum.TRANSFER.toString(),
-            amount: account.currentBalance,
-            targetAccountId,
-            note: `Eliminación de cuenta ${account.name} traspaso ${formatCentsToCurrency(account.currentBalance)}`,
-          });
-        }
-
-        accountsStore.deleteAccount(id);
       },
       setFilters(filters: Partial<MovementFilters>): void {
         patchState(store, {filters: {...store.filters(), ...filters}});

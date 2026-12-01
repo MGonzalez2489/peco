@@ -1,6 +1,10 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {AccountsComponent} from './accounts.component';
 
@@ -25,7 +29,12 @@ describe('AccountsComponent', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [AccountsComponent],
-      providers: [provideAppIcons(), provideRouter([])],
+      providers: [
+        provideAppIcons(),
+        provideRouter([]),
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+      ],
     });
 
     accountsStore = TestBed.inject(AccountsStore);

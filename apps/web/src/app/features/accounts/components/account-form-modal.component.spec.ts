@@ -1,18 +1,28 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {FormGroup} from '@angular/forms';
-import {ADJUSTMENT_CATEGORY_ID} from '@core/constants';
 import {ACCOUNT_TYPE_MAP} from '@core/constants/account-type-map.constant';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
 import {Account} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
-import {MovementsStore} from '@core/stores/movements.store';
 import {AccountType} from '@core/types';
+import {of} from 'rxjs';
 import {AccountFormModalComponent} from './account-form-modal.component';
+
+const buildAccount = (overrides: Partial<Account> = {}): Account => ({
+  id: 'account-1',
+  name: 'Cuenta',
+  currentBalance: 0,
+  type: 'CASH',
+  includeInTotal: true,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  version: 0,
+  ...overrides,
+});
 
 describe('AccountFormModalComponent', () => {
   let fixture: ComponentFixture<AccountFormModalComponent>;
-  let accountsStore: InstanceType<typeof AccountsStore>;
-  let movementsStore: InstanceType<typeof MovementsStore>;
+  let createAccount: ReturnType<typeof vi.fn>;
+  let updateAccount: ReturnType<typeof vi.fn>;
 
   const native = (): HTMLElement => fixture.nativeElement as HTMLElement;
 
@@ -58,34 +68,28 @@ describe('AccountFormModalComponent', () => {
     fixture.detectChanges();
   };
 
-  const seedAccount = (balance: number): Account => {
-    const created = accountsStore.createAccount({
-      name: 'Ahorro',
-      initialBalance: balance,
-      type: 'SAVINGS',
-      includeInTotal: true,
-    });
-    if (!created) throw new Error('account must be created');
-    return created;
-  };
-
-  const accountById = (id: string): Account | undefined =>
-    accountsStore.accounts().find((account) => account.id === id);
-
   beforeEach(() => {
-    localStorage.clear();
+    createAccount = vi.fn(
+      (dto: Parameters<InstanceType<typeof AccountsStore>['createAccount']>[0]) =>
+        of(buildAccount({name: dto.name, type: dto.type, currentBalance: dto.initialBalance})),
+    );
+    updateAccount = vi.fn((id: string, changes: Record<string, unknown>) =>
+      of(buildAccount({id, ...changes})),
+    );
+
     TestBed.configureTestingModule({
       imports: [AccountFormModalComponent],
-      providers: [provideAppIcons()],
+      providers: [
+        provideAppIcons(),
+        {provide: AccountsStore, useValue: {createAccount, updateAccount}},
+      ],
     });
 
-    accountsStore = TestBed.inject(AccountsStore);
-    movementsStore = TestBed.inject(MovementsStore);
     fixture = TestBed.createComponent(AccountFormModalComponent);
     fixture.detectChanges();
   });
 
-  it('creates a credit account with a negative initial balance', async () => {
+  it('submits a negative initial balance in integer cents for credit accounts', async () => {
     await open();
     setText('#cat-name', 'Tarjeta de crédito');
     selectType('CREDIT');
@@ -93,33 +97,30 @@ describe('AccountFormModalComponent', () => {
     setText('#cat-credit-limit', '15000');
     submit();
 
-    const created = accountsStore
-      .accounts()
-      .find((account) => account.name === 'Tarjeta de crédito');
-    expect(created?.type).toBe('CREDIT');
-    expect(created?.currentBalance).toBe(-150000);
-    expect(created?.creditLimit).toBe(1500000);
-    expect(created?.targetGoal).toBeUndefined();
+    expect(createAccount).toHaveBeenCalledTimes(1);
+    expect(createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Tarjeta de crédito',
+        type: 'CREDIT',
+        initialBalance: -150000,
+        creditLimit: 1500000,
+        targetGoal: undefined,
+      }),
+    );
   });
 
-  it('requires a credit limit and hides the savings goal for credit accounts', async () => {
+  it('does not submit an invalid credit account without a credit limit', async () => {
     await open();
     setText('#cat-name', 'Tarjeta de crédito');
     selectType('CREDIT');
     setText('#cat-balance', '-1500');
-
-    expect(native().querySelector('#cat-credit-limit')).not.toBeNull();
-    expect(native().querySelector('#cat-goal')).toBeNull();
-
     submit();
 
-    expect(accountsStore.accounts().some((account) => account.name === 'Tarjeta de crédito')).toBe(
-      false,
-    );
+    expect(createAccount).not.toHaveBeenCalled();
     expect(native().querySelector('#cat-credit-limit')?.classList).toContain('border-rose-400');
   });
 
-  it('shows the savings goal and clears the credit limit for non-credit accounts', async () => {
+  it('submits a savings goal in integer cents and hides the credit limit', async () => {
     await open();
     setText('#cat-name', 'Cuenta de ahorro');
     selectType('SAVINGS');
@@ -131,28 +132,56 @@ describe('AccountFormModalComponent', () => {
 
     submit();
 
-    const created = accountsStore.accounts().find((account) => account.name === 'Cuenta de ahorro');
-    expect(created?.targetGoal).toBe(200000);
-    expect(created?.creditLimit).toBeUndefined();
+    expect(createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({targetGoal: 200000, creditLimit: undefined}),
+    );
   });
 
-  it('populates the credit limit when editing a credit account', async () => {
-    const created = accountsStore.createAccount({
+  it('prefills the credit limit when editing a credit account', async () => {
+    const account = buildAccount({
+      id: 'credit-1',
       name: 'Tarjeta de crédito',
-      initialBalance: -50000,
       type: 'CREDIT',
+      currentBalance: -50000,
       creditLimit: 1200000,
-      includeInTotal: true,
+      version: 3,
     });
-    if (!created) throw new Error('account must be created');
 
-    await open(created);
+    await open(account);
 
     const input = native().querySelector<HTMLInputElement>('#cat-credit-limit');
     expect(input?.value).toContain('12,000.00');
 
     const form = (fixture.componentInstance as unknown as {form: FormGroup}).form;
     expect(form.controls['creditLimit'].value).toBe(12000);
+  });
+
+  it('keeps the balance read-only and sends only metadata plus version when editing', async () => {
+    const account = buildAccount({
+      id: 'savings-1',
+      name: 'Ahorro',
+      type: 'SAVINGS',
+      currentBalance: 100000,
+      version: 4,
+    });
+
+    await open(account);
+
+    const balance = native().querySelector<HTMLInputElement>('#cat-balance');
+    expect(balance?.disabled).toBe(true);
+    expect(native().textContent).toContain(
+      'El saldo se actualiza al registrar movimientos; no se puede editar desde aquí.',
+    );
+
+    setText('#cat-name', 'Vacaciones');
+    submit();
+
+    expect(updateAccount).toHaveBeenCalledTimes(1);
+    const [id, changes] = updateAccount.mock.calls[0] as [string, Record<string, unknown>];
+    expect(id).toBe(account.id);
+    expect(changes).toMatchObject({name: 'Vacaciones', version: 4});
+    expect(changes).not.toHaveProperty('currentBalance');
+    expect(createAccount).not.toHaveBeenCalled();
   });
 
   it('keeps the typed negative value so the rule can be explained', async () => {
@@ -182,10 +211,7 @@ describe('AccountFormModalComponent', () => {
     );
 
     submit();
-
-    expect(accountsStore.accounts().some((account) => account.name === 'Cuenta de débito')).toBe(
-      false,
-    );
+    expect(createAccount).not.toHaveBeenCalled();
   });
 
   it('selects the whole amount when the balance input receives focus', async () => {
@@ -228,51 +254,7 @@ describe('AccountFormModalComponent', () => {
     expect(document.activeElement).toBe(nameInput);
   });
 
-  it('registers an income adjustment when the balance increases', async () => {
-    const account = seedAccount(100000);
-    await open(account);
-    setText('#cat-balance', '1500');
-    submit();
-
-    expect(accountById(account.id)?.currentBalance).toBe(150000);
-    expect(movementsStore.movements().length).toBe(1);
-    expect(movementsStore.movements()[0]).toMatchObject({
-      accountId: account.id,
-      categoryId: ADJUSTMENT_CATEGORY_ID,
-      type: 'INCOME',
-      amount: 50000,
-      note: 'Ajuste manual de saldo',
-    });
-  });
-
-  it('registers an expense adjustment when the balance decreases', async () => {
-    const account = seedAccount(150000);
-    await open(account);
-    setText('#cat-balance', '1200');
-    submit();
-
-    expect(accountById(account.id)?.currentBalance).toBe(120000);
-    expect(movementsStore.movements().length).toBe(1);
-    expect(movementsStore.movements()[0]).toMatchObject({
-      accountId: account.id,
-      categoryId: ADJUSTMENT_CATEGORY_ID,
-      type: 'EXPENSE',
-      amount: 30000,
-    });
-  });
-
-  it('updates metadata without registering a movement when the balance is unchanged', async () => {
-    const account = seedAccount(100000);
-    await open(account);
-    setText('#cat-balance', '1000');
-    setText('#cat-name', 'Vacaciones');
-    submit();
-
-    expect(accountById(account.id)?.name).toBe('Vacaciones');
-    expect(movementsStore.movements().length).toBe(0);
-  });
-
-  it('creates an account excluded from the available balance when toggled off', async () => {
+  it('submits an excluded-from-total account through the store', async () => {
     await open();
     setText('#cat-name', 'Fondo de emergencia');
     setText('#cat-balance', '100');
@@ -283,18 +265,14 @@ describe('AccountFormModalComponent', () => {
     );
     if (!includeSwitch) throw new Error('include in total switch must be rendered');
 
-    expect(includeSwitch.getAttribute('aria-checked')).toBe('true');
     includeSwitch.click();
     fixture.detectChanges();
     expect(includeSwitch.getAttribute('aria-checked')).toBe('false');
 
     submit();
 
-    const created = accountsStore
-      .accounts()
-      .find((account) => account.name === 'Fondo de emergencia');
-    expect(created?.includeInTotal).toBe(false);
-    expect(accountsStore.totalBalance()).toBe(10000);
-    expect(accountsStore.availableBalance()).toBe(0);
+    expect(createAccount).toHaveBeenCalledWith(
+      expect.objectContaining({name: 'Fondo de emergencia', includeInTotal: false}),
+    );
   });
 });

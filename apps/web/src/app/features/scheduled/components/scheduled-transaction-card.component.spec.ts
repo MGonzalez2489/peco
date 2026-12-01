@@ -2,8 +2,10 @@ import {TestBed} from '@angular/core/testing';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '@core/constants';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
 import {ScheduledTransaction} from '@core/models';
-import {AccountsStore} from '@core/stores/accounts.store';
-import {CatalogStore} from '@core/stores/catalog.store';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {MovementsStore} from '@core/stores/movements.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
 import {ScheduledTransactionTypeKey} from '@core/types';
@@ -62,8 +64,8 @@ describe('ScheduledTransactionCardComponent', () => {
       imports: [ScheduledTransactionCardComponent],
       providers: [
         provideAppIcons(),
-        AccountsStore,
-        CatalogStore,
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
         MovementsStore,
         ScheduledTransactionsStore,
       ],

@@ -37,7 +37,5 @@ export * from './scheduled-transaction-stop-condition-label.constant';
 export * from './scheduled-transaction-type-map.constant';
 export * from './scheduled-transaction-types.constant';
 export * from './session-storage-key.constant';
-export * from './seed-accounts.constant';
-export * from './seed-categories.constant';
 export * from './settings-sections.constant';
 export * from './theme-options.constant';

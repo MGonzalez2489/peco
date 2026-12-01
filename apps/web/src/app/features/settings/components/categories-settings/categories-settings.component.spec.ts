@@ -1,5 +1,6 @@
 import {TestBed} from '@angular/core/testing';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
+import {provideFakeCatalogStore} from '@core/testing/fake-store-providers';
 import {CategoriesSettingsComponent} from './categories-settings.component';
 
 describe('CategoriesSettingsComponent', () => {
@@ -7,7 +8,7 @@ describe('CategoriesSettingsComponent', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [CategoriesSettingsComponent],
-      providers: [provideAppIcons()],
+      providers: [provideAppIcons(), provideFakeCatalogStore()],
     });
   });
 

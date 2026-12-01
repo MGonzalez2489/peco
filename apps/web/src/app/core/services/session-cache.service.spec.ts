@@ -1,4 +1,5 @@
 import {TestBed} from '@angular/core/testing';
+import {provideApiTesting} from '../api/api-testing.providers';
 import {AccountsStore} from '../stores/accounts.store';
 import {CatalogStore} from '../stores/catalog.store';
 import {GlobalPeriodStore} from '../stores/global-period.store';
@@ -18,7 +19,9 @@ describe('SessionCacheService', () => {
   let globalPeriod: InstanceType<typeof GlobalPeriodStore>;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({providers: [SessionCacheService]});
+    TestBed.configureTestingModule({
+      providers: [provideApiTesting(), SessionCacheService],
+    });
     TestBed.inject(SessionCacheService);
     events = TestBed.inject(SessionStateService);
     accounts = TestBed.inject(AccountsStore);

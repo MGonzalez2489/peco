@@ -6,19 +6,33 @@ import {
   withCallState,
   withDevtools,
 } from '@angular-architects/ngrx-toolkit';
-import {patchState, signalStore, withComputed, withMethods, withState} from '@ngrx/signals';
-import {buildAccountSummary} from '@peco/utils';
+import {
+  patchState,
+  signalStore,
+  withComputed,
+  withHooks,
+  withMethods,
+  withState,
+} from '@ngrx/signals';
+import type {
+  AccountSummary,
+  CreateAccountRequest,
+  UpdateAccountPinRequest,
+  UpdateAccountRequest,
+} from '@peco/contracts';
+import {Observable, catchError, map, of, switchMap, tap} from 'rxjs';
+import {AccountsApiService} from '../api/accounts-api.service';
 import {CreateAccountDto} from '../dtos/create-account.dto';
 import {Account} from '../models/account.model';
-import {AccountsStorageService} from '../services/accounts-storage.service';
 import {BalanceOperation} from '../types/balance-operation.type';
-import {buildAccountTypeDistribution} from '../utils/build-account-type-distribution.util';
+import {buildAccountTypeDistributionFromSummary} from '../utils/build-account-type-distribution-from-summary.util';
 import {isNegativeBalanceAllowed} from '../utils/is-negative-balance-allowed.util';
+import {mapAccountResponse} from '../utils/map-account-response.util';
+import {AuthTokenStore} from './auth-token.store';
 
 /**
- * Defensive guard: only credit accounts may persist a negative balance. Any
- * other account type is clamped to zero so the invariant holds even when a
- * caller bypasses the form validation.
+ * Defensive guard: only credit accounts may persist a negative balance. The API
+ * enforces the same rule; this keeps callers from sending invalid values.
  */
 const clampBalance = (type: Account['type'], balance: number): number =>
   isNegativeBalanceAllowed(type) ? balance : Math.max(0, balance);
@@ -26,137 +40,205 @@ const clampBalance = (type: Account['type'], balance: number): number =>
 interface AccountsState {
   accounts: Account[];
   selectedAccountId: string | null;
+  summary: AccountSummary | null;
 }
 
-const initialState = (): AccountsState => ({
-  accounts: inject(AccountsStorageService).getAccounts(),
+const INITIAL_STATE: AccountsState = {
+  accounts: [],
   selectedAccountId: null,
-});
+  summary: null,
+};
 
 export const AccountsStore = signalStore(
   {providedIn: 'root'},
-  withState(initialState),
+  withState(INITIAL_STATE),
   withCallState(),
-  withComputed(({accounts, selectedAccountId}) => {
-    const summary = computed(() => buildAccountSummary(accounts()));
-
-    return {
-      rootAccount: computed(() => accounts().find((account) => account.isRoot === true)),
-      pinnedAccounts: computed(() => accounts().filter((account) => account.pinToHome === true)),
-      // Net worth: every balance with its sign, so credit debt subtracts.
-      totalBalance: computed(() => summary().totalBalance),
-      // Liquid money: liabilities are reported separately and never reduce it.
-      availableBalance: computed(() => summary().availableBalance),
-      liabilitiesBalance: computed(() => summary().liabilitiesBalance),
-      // Distribution by account type: always the four canonical types.
-      accountTypeSummaries: computed(() => buildAccountTypeDistribution(accounts())),
-      selectedAccount: computed(() =>
-        accounts().find((account) => account.id === selectedAccountId()),
-      ),
-    };
-  }),
+  withComputed(({accounts, selectedAccountId, summary}) => ({
+    rootAccount: computed(() => accounts().find((account) => account.isRoot === true)),
+    pinnedAccounts: computed(() => accounts().filter((account) => account.pinToHome === true)),
+    // The server summary is authoritative and excludes liabilities from the
+    // available balance.
+    totalBalance: computed(() => summary()?.totalBalance ?? 0),
+    availableBalance: computed(() => summary()?.availableBalance ?? 0),
+    liabilitiesBalance: computed(() => summary()?.liabilitiesBalance ?? 0),
+    accountTypeSummaries: computed(() => buildAccountTypeDistributionFromSummary(summary())),
+    selectedAccount: computed(() =>
+      accounts().find((account) => account.id === selectedAccountId()),
+    ),
+  })),
   withMethods((store) => {
-    const storage = inject(AccountsStorageService);
+    const api = inject(AccountsApiService);
+    const tokens = inject(AuthTokenStore);
 
-    const commit = (accounts: Account[]): void => {
-      patchState(store, {accounts});
-      storage.saveAccounts(accounts);
+    const commit = (accounts: Account[], summary: AccountSummary | null): void => {
+      patchState(store, {accounts, summary});
+    };
+
+    const upsert = (account: Account): void => {
+      const exists = store.accounts().some((item) => item.id === account.id);
+      patchState(store, {
+        accounts: exists
+          ? store.accounts().map((item) => (item.id === account.id ? account : item))
+          : [...store.accounts(), account],
+      });
+    };
+
+    const refresh = (): Observable<Account[]> => {
+      if (!tokens.isAuthenticated()) return of(store.accounts());
+
+      return api.list().pipe(
+        tap((result) => {
+          commit(result.data.map(mapAccountResponse), result.meta.summary ?? null);
+          patchState(store, setLoaded());
+        }),
+        map(() => store.accounts()),
+        catchError((error: unknown) => {
+          patchState(store, setError(error));
+          return of(store.accounts());
+        }),
+      );
+    };
+
+    const fail = (error: unknown): Observable<null> => {
+      patchState(store, setError(error));
+      return of(null);
     };
 
     return {
       loadAccounts(): void {
+        if (!tokens.isAuthenticated()) {
+          commit([], null);
+          patchState(store, setLoaded());
+          return;
+        }
+
         patchState(store, setLoading());
-        try {
-          commit(storage.getAccounts());
-          patchState(store, setLoaded());
-        } catch (error) {
-          patchState(store, setError(error));
-        }
+        api.list().subscribe({
+          next: (result) => {
+            commit(result.data.map(mapAccountResponse), result.meta.summary ?? null);
+            patchState(store, setLoaded());
+          },
+          error: (error: unknown) => patchState(store, setError(error)),
+        });
       },
-      createAccount(dto: CreateAccountDto): Account | null {
-        try {
-          const accounts = store.accounts();
-          const account: Account = {
-            id: crypto.randomUUID(),
-            name: dto.name.trim(),
-            currentBalance: clampBalance(dto.type, dto.initialBalance),
-            type: dto.type,
-            includeInTotal: dto.includeInTotal ?? true,
-            createdAt: dto.createdAt ?? new Date().toISOString(),
-            targetGoal: dto.targetGoal,
-            creditLimit: dto.creditLimit,
-            pinToHome: dto.pinToHome ?? false,
-            note: dto.note,
-            isRoot: accounts.length === 0 ? true : undefined,
-          };
+      createAccount(dto: CreateAccountDto): Observable<Account | null> {
+        const body: CreateAccountRequest = {
+          name: dto.name.trim(),
+          type: dto.type,
+          initialBalance: clampBalance(dto.type, dto.initialBalance),
+          includeInTotal: dto.includeInTotal ?? true,
+          targetGoal: dto.targetGoal ?? null,
+          creditLimit: dto.creditLimit ?? null,
+          color: null,
+          icon: null,
+          pinToHome: dto.pinToHome ?? false,
+          note: dto.note ?? null,
+        };
 
-          commit([...accounts, account]);
-          patchState(store, setLoaded());
-
-          return account;
-        } catch (error) {
-          patchState(store, setError(error));
-          return null;
-        }
+        patchState(store, setLoading());
+        return api.create(body).pipe(
+          switchMap((response) => refresh().pipe(map(() => mapAccountResponse(response)))),
+          catchError(fail),
+        );
       },
-      updateAccount(id: string, changes: Partial<Account>): void {
-        commit(
-          store.accounts().map((account) => {
-            if (account.id !== id) return account;
+      updateAccount(id: string, changes: UpdateAccountRequest): Observable<Account | null> {
+        const target = store.accounts().find((account) => account.id === id);
+        if (!target) return of(null);
 
-            const merged = {...account, ...changes, id: account.id};
+        const body: UpdateAccountRequest = {
+          ...changes,
+          version: changes.version ?? target.version,
+        };
 
-            return {
-              ...merged,
-              currentBalance: clampBalance(merged.type, merged.currentBalance),
-            };
+        patchState(store, setLoading());
+        return api.update(id, body).pipe(
+          switchMap((response) => refresh().pipe(map(() => mapAccountResponse(response)))),
+          catchError(fail),
+        );
+      },
+      deleteAccount(id: string, transferToPublicId?: string): Observable<boolean> {
+        const target = store.accounts().find((account) => account.id === id);
+        if (!target || target.isRoot === true) return of(false);
+
+        patchState(store, setLoading());
+        return api.delete(id, transferToPublicId).pipe(
+          switchMap((result) => {
+            const balances = new Map(
+              result.balances.map((balance) => [balance.accountPublicId, balance]),
+            );
+            const accounts = store
+              .accounts()
+              .filter((account) => account.id !== result.deletedAccountPublicId)
+              .map((account) => {
+                const balance = balances.get(account.id);
+                return balance
+                  ? {...account, currentBalance: balance.currentBalance, version: balance.version}
+                  : account;
+              });
+
+            patchState(store, {
+              accounts,
+              selectedAccountId:
+                store.selectedAccountId() === id ? null : store.selectedAccountId(),
+            });
+
+            return refresh().pipe(map(() => true));
+          }),
+          catchError((error: unknown) => {
+            patchState(store, setError(error));
+            return of(false);
           }),
         );
       },
-      deleteAccount(id: string): boolean {
-        const account = store.accounts().find((item) => item.id === id);
-        if (!account || account.isRoot === true) return false;
+      togglePin(id: string): Observable<Account | null> {
+        const target = store.accounts().find((account) => account.id === id);
+        if (!target) return of(null);
 
-        commit(store.accounts().filter((item) => item.id !== id));
+        // The API requires the intended state, not an inversion performed by
+        // the API service.
+        const body: UpdateAccountPinRequest = {
+          pinToHome: !target.pinToHome,
+          version: target.version,
+        };
 
-        if (store.selectedAccountId() === id) {
-          patchState(store, {selectedAccountId: null});
-        }
-
-        return true;
-      },
-      togglePin(id: string): void {
-        commit(
-          store
-            .accounts()
-            .map((account) =>
-              account.id === id ? {...account, pinToHome: !account.pinToHome} : account,
-            ),
+        patchState(store, setLoading());
+        return api.setPin(id, body).pipe(
+          switchMap((response) => refresh().pipe(map(() => mapAccountResponse(response)))),
+          catchError(fail),
         );
       },
+      /**
+       * Transitional helper used by the not-yet-migrated movements store. New
+       * balance changes must go through the ledger API in later phases.
+       */
       updateBalance(id: string, amount: number, operation: BalanceOperation): void {
         const sign = operation === 'ADD' ? 1 : -1;
-        commit(
-          store
+        patchState(store, {
+          accounts: store
             .accounts()
             .map((account) =>
               account.id === id
                 ? {...account, currentBalance: account.currentBalance + sign * amount}
                 : account,
             ),
-        );
+        });
       },
       selectAccount(id: string | null): void {
         patchState(store, {selectedAccountId: id});
       },
       reset(): void {
-        patchState(store, {accounts: [], selectedAccountId: null});
+        patchState(store, INITIAL_STATE);
         patchState(store, setLoaded());
       },
       resetError(): void {
         patchState(store, setLoaded());
       },
     };
+  }),
+  withHooks({
+    onInit(store) {
+      if (inject(AuthTokenStore).isAuthenticated()) store.loadAccounts();
+    },
   }),
   withDevtools('AccountsStore'),
 );

@@ -2,15 +2,14 @@ import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@ang
 import {CATEGORY_APPLY_TYPE_LABEL} from '@core/constants';
 import {Category} from '@core/models';
 import {CatalogStore} from '@core/stores/catalog.store';
-import {CategoryApplyType} from '@core/types';
+import {CategoryApplyType, CategoryDraft} from '@core/types';
 import {toSoftCategoryColor} from '@core/utils';
 import {AppIconComponent} from '@shared/components';
-import {CategoryDeleteConfirmModalComponent} from '../category-delete-confirm-modal/category-delete-confirm-modal.component';
 import {CategoryFormModalComponent} from '../category-form-modal/category-form-modal.component';
 
 @Component({
   selector: 'app-categories-settings',
-  imports: [AppIconComponent, CategoryFormModalComponent, CategoryDeleteConfirmModalComponent],
+  imports: [AppIconComponent, CategoryFormModalComponent],
   templateUrl: './categories-settings.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -30,9 +29,6 @@ export class CategoriesSettingsComponent {
   protected readonly formOpen = signal(false);
   protected readonly categoryToEdit = signal<Category | null>(null);
 
-  protected readonly deleteOpen = signal(false);
-  protected readonly categoryToDelete = signal<Category | null>(null);
-
   protected readonly applyTypeLabel = (applyType: CategoryApplyType): string =>
     CATEGORY_APPLY_TYPE_LABEL[applyType];
 
@@ -51,33 +47,14 @@ export class CategoriesSettingsComponent {
     this.categoryToEdit.set(null);
   }
 
-  protected saveCategory(draft: Omit<Category, 'id'>): void {
+  protected saveCategory(draft: CategoryDraft): void {
     const editing = this.categoryToEdit();
+    const result = editing
+      ? this.catalogStore.updateCategory(editing.id, draft)
+      : this.catalogStore.addCategory(draft);
 
-    if (editing) {
-      this.catalogStore.updateCategory(editing.id, draft);
-    } else {
-      this.catalogStore.addCategory(draft);
-    }
-
-    this.closeForm();
-  }
-
-  protected openDelete(category: Category): void {
-    this.categoryToDelete.set(category);
-    this.deleteOpen.set(true);
-  }
-
-  protected closeDelete(): void {
-    this.deleteOpen.set(false);
-    this.categoryToDelete.set(null);
-  }
-
-  protected confirmDelete(): void {
-    const target = this.categoryToDelete();
-    if (target) {
-      this.catalogStore.deleteCategory(target.id);
-    }
-    this.closeDelete();
+    result.subscribe((saved) => {
+      if (saved) this.closeForm();
+    });
   }
 }

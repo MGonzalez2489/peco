@@ -2,7 +2,6 @@ import {TestBed} from '@angular/core/testing';
 import {AMOUNT_SCHEMA_VERSION} from '../constants/amount-schema-version.constant';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
 import {BackupData} from '../models/backup-data.model';
-import {CatalogStore} from '../stores/catalog.store';
 import {UserPreferencesStore} from '../stores/user-preferences.store';
 import {DataBackupService} from './data-backup.service';
 
@@ -12,7 +11,6 @@ interface CapturedBlob {
 
 describe('DataBackupService categories round trip', () => {
   let service: DataBackupService;
-  let catalogStore: InstanceType<typeof CatalogStore>;
   let userPreferencesStore: InstanceType<typeof UserPreferencesStore>;
   let capturedBlob: CapturedBlob | null = null;
 
@@ -27,10 +25,9 @@ describe('DataBackupService categories round trip', () => {
     URL.revokeObjectURL = (() => undefined) as unknown as typeof URL.revokeObjectURL;
 
     TestBed.configureTestingModule({
-      providers: [CatalogStore, UserPreferencesStore, DataBackupService],
+      providers: [UserPreferencesStore, DataBackupService],
     });
     service = TestBed.inject(DataBackupService);
-    catalogStore = TestBed.inject(CatalogStore);
     userPreferencesStore = TestBed.inject(UserPreferencesStore);
   });
 
@@ -55,14 +52,19 @@ describe('DataBackupService categories round trip', () => {
   };
 
   it('includes the categories key in the exported backup', async () => {
-    const created = catalogStore.addCategory({
-      name: 'alquiler',
-      displayName: 'Alquiler',
-      icon: 'house',
-      color: '#EC4899',
-      applyType: 'EXPENSE',
-    });
-    if (!created) throw new Error('category must be created');
+    localStorage.setItem(
+      LOCAL_STORAGE_KEYS.categories,
+      JSON.stringify([
+        {
+          id: 'rent',
+          name: 'alquiler',
+          displayName: 'Alquiler',
+          icon: 'house',
+          color: '#EC4899',
+          applyType: 'EXPENSE',
+        },
+      ]),
+    );
 
     const backup = await exportPayload();
     const categories = backup.data[LOCAL_STORAGE_KEYS.categories] as unknown;
@@ -96,47 +98,38 @@ describe('DataBackupService categories round trip', () => {
     expect(preferences['movements']).toEqual({hideReversal: true});
   });
 
-  it('omits the categories key when the user never customized categories', async () => {
+  it('omits the categories key when no categories are stored on the device', async () => {
     expect(localStorage.getItem(LOCAL_STORAGE_KEYS.categories)).toBe(null);
 
     const backup = await exportPayload();
 
     expect(Object.keys(backup.data)).not.toContain(LOCAL_STORAGE_KEYS.categories);
-
-    localStorage.clear();
-    catalogStore.loadCatalogs();
-
-    expect(catalogStore.categories().length).toBeGreaterThan(1);
-    expect(catalogStore.rootCategory()?.id).toBe('unknown');
-    expect(catalogStore.defaultCategoryIdFor('INCOME')).toBe('payroll');
   });
 
   it('restores custom categories from an imported backup', async () => {
-    const created = catalogStore.addCategory({
-      name: 'alquiler',
-      displayName: 'Alquiler',
-      icon: 'house',
-      color: '#EC4899',
-      applyType: 'EXPENSE',
-    });
-    if (!created) throw new Error('category must be created');
+    const stored = [
+      {
+        id: 'rent',
+        name: 'alquiler',
+        displayName: 'Alquiler',
+        icon: 'house',
+        color: '#EC4899',
+        applyType: 'EXPENSE',
+      },
+    ];
+    const backupData = {
+      version: 'test',
+      exportedAt: new Date().toISOString(),
+      data: {[LOCAL_STORAGE_KEYS.categories]: stored},
+    } satisfies BackupData;
 
-    const backup = await exportPayload();
+    const restored = await service.importData(
+      new File([JSON.stringify(backupData)], 'backup.json', {type: 'application/json'}),
+      {accounts: true, movements: false, scheduledTransactions: false, preferences: false},
+    );
 
-    localStorage.clear();
-    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.categories)).toBe(null);
-
-    for (const [key, value] of Object.entries(backup.data)) {
-      localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
-    }
-
-    catalogStore.loadCatalogs();
-
-    const restored = catalogStore.categoryById(created.id);
-    expect(restored?.displayName).toBe('Alquiler');
-    expect(restored?.color).toBe('#EC4899');
-    expect(restored?.icon).toBe('house');
-    expect(catalogStore.rootCategory()?.id).toBe('unknown');
+    expect(restored).toBe(true);
+    expect(JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.categories) ?? '[]')).toEqual(stored);
   });
 });
 

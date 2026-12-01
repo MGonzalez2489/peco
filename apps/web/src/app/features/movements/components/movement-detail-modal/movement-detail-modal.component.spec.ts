@@ -1,8 +1,10 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
 import {Movement} from '@core/models';
-import {AccountsStore} from '@core/stores/accounts.store';
-import {CatalogStore} from '@core/stores/catalog.store';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
 import {MovementDetailModalComponent} from './movement-detail-modal.component';
 
@@ -37,7 +39,12 @@ describe('MovementDetailModalComponent', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [MovementDetailModalComponent],
-      providers: [provideAppIcons(), AccountsStore, CatalogStore, ScheduledTransactionsStore],
+      providers: [
+        provideAppIcons(),
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+        ScheduledTransactionsStore,
+      ],
     });
 
     fixture = TestBed.createComponent(MovementDetailModalComponent);

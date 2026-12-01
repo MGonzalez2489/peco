@@ -1,6 +1,10 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '@core/constants';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
 import {ScheduledTransactionTypeKey} from '@core/types';
@@ -45,7 +49,7 @@ describe('ScheduledTransactionFormModalComponent', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [ScheduledTransactionFormModalComponent],
-      providers: [provideAppIcons()],
+      providers: [provideAppIcons(), provideFakeAccountsStore(), provideFakeCatalogStore()],
     });
 
     scheduledStore = TestBed.inject(ScheduledTransactionsStore);

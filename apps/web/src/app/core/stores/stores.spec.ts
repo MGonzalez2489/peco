@@ -1,21 +1,29 @@
 import {TestBed} from '@angular/core/testing';
-import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
 import {Account} from '../models/account.model';
+import {
+  createFakeAccountsStore,
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '../testing/fake-store-providers';
 import {AccountsStore} from './accounts.store';
 import {CatalogStore} from './catalog.store';
 import {MovementsStore} from './movements.store';
 import {UserPreferencesStore} from './user-preferences.store';
 
+type FakeAccountsStore = ReturnType<typeof createFakeAccountsStore>;
+
 describe('Finance stores', () => {
-  let accountsStore: InstanceType<typeof AccountsStore>;
+  let accountsStore: FakeAccountsStore;
   let movementsStore: InstanceType<typeof MovementsStore>;
   let userPreferencesStore: InstanceType<typeof UserPreferencesStore>;
 
   beforeEach(() => {
     localStorage.clear();
-    TestBed.configureTestingModule({providers: [AccountsStore, CatalogStore, MovementsStore]});
+    TestBed.configureTestingModule({
+      providers: [provideFakeAccountsStore(), provideFakeCatalogStore(), MovementsStore],
+    });
 
-    accountsStore = TestBed.inject(AccountsStore);
+    accountsStore = TestBed.inject(AccountsStore) as unknown as FakeAccountsStore;
     movementsStore = TestBed.inject(MovementsStore);
     userPreferencesStore = TestBed.inject(UserPreferencesStore);
   });
@@ -94,7 +102,7 @@ describe('Finance stores', () => {
     expect(balance()).toBe(-200);
   });
 
-  it('persists the optional note on create and update', () => {
+  it('keeps the optional note in account metadata on create and update', () => {
     const account = accountsStore.createAccount({
       name: 'Tarjeta',
       initialBalance: 0,
@@ -103,13 +111,12 @@ describe('Finance stores', () => {
     });
     if (!account) throw new Error('account must be created');
 
-    const persisted = () =>
-      JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.accounts) ?? '[]') as Account[];
-
-    expect(persisted().find((item) => item.id === account.id)?.note).toBe('Día de corte: 5');
+    expect(accountsStore.accounts().find((item) => item.id === account.id)?.note).toBe(
+      'Día de corte: 5',
+    );
 
     accountsStore.updateAccount(account.id, {note: undefined});
-    expect(persisted().find((item) => item.id === account.id)?.note).toBeUndefined();
+    expect(accountsStore.accounts().find((item) => item.id === account.id)?.note).toBeUndefined();
   });
 
   it('adds income to the source balance', () => {
@@ -182,42 +189,6 @@ describe('Finance stores', () => {
     const restored = accountsStore.accounts().find((account) => account.id === target.id);
     expect(restored?.currentBalance).toBe(baseline);
     expect(movementsStore.revertMovement(movement.id)).toBe(false);
-  });
-
-  it('exposes call state through loading, loaded and error signals', () => {
-    expect(accountsStore.loading()).toBe(false);
-    expect(accountsStore.loaded()).toBe(false);
-    expect(accountsStore.error()).toBeNull();
-
-    accountsStore.loadAccounts();
-
-    expect(accountsStore.loading()).toBe(false);
-    expect(accountsStore.loaded()).toBe(true);
-    expect(accountsStore.error()).toBeNull();
-  });
-
-  it('records the error and returns null when account creation throws', () => {
-    const randomUUID = crypto.randomUUID;
-    crypto.randomUUID = () => {
-      throw new Error('crypto unavailable');
-    };
-
-    try {
-      expect(
-        accountsStore.createAccount({
-          name: 'Fallback',
-          initialBalance: 0,
-          type: 'CASH',
-        }),
-      ).toBeNull();
-      expect(accountsStore.error()).toBe('crypto unavailable');
-      expect(accountsStore.loaded()).toBe(false);
-    } finally {
-      crypto.randomUUID = randomUUID;
-    }
-
-    accountsStore.resetError();
-    expect(accountsStore.error()).toBeNull();
   });
 
   it('filters movements and derives totals', () => {

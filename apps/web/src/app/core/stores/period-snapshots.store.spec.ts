@@ -1,16 +1,23 @@
 import {TestBed} from '@angular/core/testing';
 import {AMOUNT_SCHEMA_VERSION} from '../constants/amount-schema-version.constant';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
+import {Account} from '../models/account.model';
+import {
+  createFakeAccountsStore,
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '../testing/fake-store-providers';
 import {toPeriod} from '../utils/to-period.util';
 import {AccountsStore} from './accounts.store';
-import {CatalogStore} from './catalog.store';
 import {MovementsStore} from './movements.store';
 import {PeriodSnapshotsStore} from './period-snapshots.store';
+
+type FakeAccountsStore = ReturnType<typeof createFakeAccountsStore>;
 
 const NOVEMBER_FIRST = new Date('2026-11-01T12:00:00.000Z');
 
 describe('PeriodSnapshotsStore', () => {
-  let accountsStore: InstanceType<typeof AccountsStore>;
+  let accountsStore: FakeAccountsStore;
   let movementsStore: InstanceType<typeof MovementsStore>;
   let snapshotsStore: InstanceType<typeof PeriodSnapshotsStore>;
 
@@ -18,10 +25,15 @@ describe('PeriodSnapshotsStore', () => {
     localStorage.clear();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, PeriodSnapshotsStore],
+      providers: [
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+        MovementsStore,
+        PeriodSnapshotsStore,
+      ],
     });
 
-    accountsStore = TestBed.inject(AccountsStore);
+    accountsStore = TestBed.inject(AccountsStore) as unknown as FakeAccountsStore;
     movementsStore = TestBed.inject(MovementsStore);
     snapshotsStore = TestBed.inject(PeriodSnapshotsStore);
   });
@@ -249,9 +261,19 @@ describe('PeriodSnapshotsStore', () => {
       ]),
     );
     localStorage.setItem(LOCAL_STORAGE_KEYS.schemaVersion, AMOUNT_SCHEMA_VERSION);
+    const storedAccounts = JSON.parse(
+      localStorage.getItem(LOCAL_STORAGE_KEYS.accounts) ?? '[]',
+    ) as Account[];
 
     TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, PeriodSnapshotsStore],
+      providers: [
+        provideFakeAccountsStore(
+          storedAccounts.map((account) => ({...account, version: account.version ?? 0})),
+        ),
+        provideFakeCatalogStore(),
+        MovementsStore,
+        PeriodSnapshotsStore,
+      ],
     });
     TestBed.inject(AccountsStore);
     TestBed.inject(MovementsStore);
@@ -275,10 +297,15 @@ describe('PeriodSnapshotsStore', () => {
     TestBed.resetTestingModule();
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, PeriodSnapshotsStore],
+      providers: [
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+        MovementsStore,
+        PeriodSnapshotsStore,
+      ],
     });
 
-    const accounts = TestBed.inject(AccountsStore);
+    const accounts = TestBed.inject(AccountsStore) as unknown as FakeAccountsStore;
     const movements = TestBed.inject(MovementsStore);
 
     const previousMonth = new Date();

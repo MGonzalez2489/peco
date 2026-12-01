@@ -1,151 +1,199 @@
+import {HttpTestingController} from '@angular/common/http/testing';
 import {TestBed} from '@angular/core/testing';
-import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
-import {SCHEDULED_TRANSACTION_TYPE_MAP} from '../constants/scheduled-transaction-type-map.constant';
+import type {CategoryResponse} from '@peco/contracts';
+import {provideApiTesting} from '../api/api-testing.providers';
+import {
+  authenticateTestSession,
+  buildCategoryResponse,
+  buildListEnvelope,
+  buildSingleEnvelope,
+} from '../testing/api-test-fixtures';
 import {Category} from '../models/category.model';
-import {AccountsStore} from './accounts.store';
+import {AuthTokenStore} from './auth-token.store';
 import {CatalogStore} from './catalog.store';
-import {MovementsStore} from './movements.store';
-import {ScheduledTransactionsStore} from './scheduled-transactions.store';
-import {ScheduledTransactionTypeEnum} from '@peco/enums';
+
+const BASE_URL = 'https://api.example.com/api';
 
 describe('CatalogStore categories management', () => {
   let catalogStore: InstanceType<typeof CatalogStore>;
-  let movementsStore: InstanceType<typeof MovementsStore>;
-  let accountsStore: InstanceType<typeof AccountsStore>;
-  let scheduledStore: InstanceType<typeof ScheduledTransactionsStore>;
+  let httpTesting: HttpTestingController;
 
-  const seedCategory = (): Omit<Category, 'id'> => ({
-    name: 'alquiler',
-    displayName: 'Alquiler',
-    icon: 'house',
-    color: '#EC4899',
-    applyType: 'EXPENSE',
-  });
+  const root = (): CategoryResponse =>
+    buildCategoryResponse({
+      publicId: 'root',
+      name: 'unknown',
+      displayName: 'Otros',
+      icon: 'folder-open',
+      color: '#6B7280',
+      applyType: 'BOTH',
+      isRoot: true,
+    });
+
+  const transfer = (): CategoryResponse =>
+    buildCategoryResponse({
+      publicId: 'transfer',
+      name: 'transfer',
+      displayName: 'Transferencia',
+      icon: 'arrow-left-right',
+      applyType: 'TRANSFER',
+      isSystem: true,
+    });
+
+  const salary = (): CategoryResponse =>
+    buildCategoryResponse({
+      publicId: 'payroll',
+      name: 'payroll',
+      displayName: 'Nómina',
+      icon: 'banknote',
+      applyType: 'INCOME',
+    });
+
+  const services = (): CategoryResponse =>
+    buildCategoryResponse({
+      publicId: 'services',
+      name: 'services',
+      displayName: 'Servicios',
+      icon: 'zap',
+      applyType: 'EXPENSE',
+    });
+
+  const flushList = (categories: CategoryResponse[]): void => {
+    httpTesting.expectOne(`${BASE_URL}/categories`).flush(buildListEnvelope(categories));
+  };
 
   beforeEach(() => {
     localStorage.clear();
-    TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, ScheduledTransactionsStore],
-    });
-
+    TestBed.configureTestingModule({providers: [provideApiTesting(), CatalogStore]});
+    httpTesting = TestBed.inject(HttpTestingController);
+    authenticateTestSession(TestBed.inject(AuthTokenStore));
     catalogStore = TestBed.inject(CatalogStore);
-    movementsStore = TestBed.inject(MovementsStore);
-    accountsStore = TestBed.inject(AccountsStore);
-    scheduledStore = TestBed.inject(ScheduledTransactionsStore);
+    flushList([root(), transfer(), salary(), services()]);
   });
 
-  it('seeds categories with lucide icons, hex colors and a root category', () => {
-    const categories = catalogStore.categories();
+  afterEach(() => httpTesting.verify());
 
-    expect(categories.length).toBeGreaterThan(0);
-    expect(catalogStore.rootCategory()?.id).toBe('unknown');
-    expect(catalogStore.rootCategory()?.isRoot).toBe(true);
-    expect(categories.every((category) => category.icon.length > 0)).toBe(true);
-    expect(categories.every((category) => /^#[0-9A-Fa-f]{6}$/.test(category.color))).toBe(true);
+  it('hydrates root, system and user categories from the API', () => {
+    expect(catalogStore.categories()).toHaveLength(4);
+    expect(catalogStore.rootCategory()).toMatchObject({id: 'root', isRoot: true});
+    expect(catalogStore.transferCategory()).toMatchObject({id: 'transfer', isSystem: true});
+    expect(catalogStore.loaded()).toBe(true);
+    expect(catalogStore.error()).toBeNull();
   });
 
   it('excludes system categories from the filterable list', () => {
     const filterable = catalogStore.filterableCategories();
 
     expect(filterable.some((category) => category.id === 'transfer')).toBe(false);
-    expect(filterable.some((category) => category.id === 'adjustment')).toBe(false);
     expect(filterable.some((category) => category.isSystem === true)).toBe(false);
-    expect(filterable.some((category) => category.id === 'unknown')).toBe(true);
+    expect(filterable.some((category) => category.id === 'root')).toBe(true);
   });
 
-  it('persists categories to local storage', () => {
-    const created = catalogStore.addCategory(seedCategory());
-    if (!created) throw new Error('category must be created');
-
-    const persisted = JSON.parse(
-      localStorage.getItem(LOCAL_STORAGE_KEYS.categories) ?? '[]',
-    ) as Category[];
-
-    expect(persisted.some((category) => category.id === created.id)).toBe(true);
-    expect(catalogStore.categoryById(created.id)?.displayName).toBe('Alquiler');
-  });
-
-  it('keeps the root category out of the default category resolution', () => {
+  it('keeps the root category out of default category resolution', () => {
     expect(catalogStore.defaultCategoryIdFor('INCOME')).toBe('payroll');
     expect(catalogStore.defaultCategoryIdFor('EXPENSE')).toBe('services');
     expect(catalogStore.defaultCategoryIdFor('TRANSFER')).toBe('transfer');
   });
 
-  it('rejects updates and deletion of the root category', () => {
-    const before = catalogStore.categories();
+  it('creates a category through the API without generating a local slug', () => {
+    const created: (Category | null)[] = [];
+    catalogStore
+      .addCategory({
+        displayName: 'Alquiler',
+        icon: 'house',
+        color: '#EC4899',
+        applyType: 'EXPENSE',
+      })
+      .subscribe((category) => created.push(category));
 
-    catalogStore.updateCategory('unknown', {displayName: 'Renombrada', color: '#000000'});
-    expect(catalogStore.deleteCategory('unknown')).toBe(false);
+    const request = httpTesting.expectOne(`${BASE_URL}/categories`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      displayName: 'Alquiler',
+      icon: 'house',
+      color: '#EC4899',
+      applyType: 'EXPENSE',
+    });
 
-    expect(catalogStore.rootCategory()?.displayName).toBe('Otros');
-    expect(catalogStore.categories()).toEqual(before);
+    const response = buildCategoryResponse({
+      publicId: 'rent',
+      name: 'alquiler',
+      displayName: 'Alquiler',
+      icon: 'house',
+      color: '#EC4899',
+      applyType: 'EXPENSE',
+    });
+    request.flush(buildSingleEnvelope(response));
+
+    expect(created[0]?.id).toBe('rent');
+    expect(created[0]?.name).toBe('alquiler');
+    expect(catalogStore.categoryById('rent')?.displayName).toBe('Alquiler');
+    expect(localStorage.getItem('peco.catalog.categories')).toBeNull();
   });
 
-  it('updates name, color and icon of a non-root category', () => {
-    const created = catalogStore.addCategory(seedCategory());
-    if (!created) throw new Error('category must be created');
+  it('updates a user category through the API and commits the response', () => {
+    catalogStore.loadCatalogs();
+    flushList([root(), transfer(), salary(), services()]);
 
-    catalogStore.updateCategory(created.id, {
-      displayName: 'Alquiler y Mortgage',
+    const updated: (Category | null)[] = [];
+    catalogStore
+      .updateCategory('services', {
+        displayName: 'Servicios y suministros',
+        color: '#10B981',
+        icon: 'piggy-bank',
+      })
+      .subscribe((category) => updated.push(category));
+
+    const request = httpTesting.expectOne(`${BASE_URL}/categories/services`);
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({
+      displayName: 'Servicios y suministros',
       color: '#10B981',
       icon: 'piggy-bank',
     });
 
-    const updated = catalogStore.categoryById(created.id);
-    expect(updated?.displayName).toBe('Alquiler y Mortgage');
-    expect(updated?.color).toBe('#10B981');
-    expect(updated?.icon).toBe('piggy-bank');
-    expect(updated?.id).toBe(created.id);
-    expect(updated?.name).toBe(created.name);
+    const response: CategoryResponse = {
+      ...services(),
+      displayName: 'Servicios y suministros',
+      color: '#10B981',
+      icon: 'piggy-bank',
+    };
+    request.flush(buildSingleEnvelope(response));
+
+    expect(updated[0]?.displayName).toBe('Servicios y suministros');
+    expect(catalogStore.categoryById('services')).toMatchObject({
+      displayName: 'Servicios y suministros',
+      color: '#10B981',
+      icon: 'piggy-bank',
+    });
   });
 
-  it('reassigns movements and schedules to the root category on deletion', () => {
-    const created = catalogStore.addCategory(seedCategory());
-    if (!created) throw new Error('category must be created');
+  it('refuses to update root or system categories without calling the API', () => {
+    const before = catalogStore.categories();
 
-    const account = accountsStore.accounts()[0];
+    let rootUpdate: Category | null = null;
+    catalogStore
+      .updateCategory('root', {displayName: 'Renombrada'})
+      .subscribe((category) => (rootUpdate = category));
 
-    movementsStore.registerMovement({
-      accountId: account.id,
-      categoryId: created.id,
-      type: 'EXPENSE',
-      amount: 25,
-      note: 'Renta mensual',
-    });
+    let systemUpdate: Category | null = null;
+    catalogStore
+      .updateCategory('transfer', {displayName: 'Renombrada'})
+      .subscribe((category) => (systemUpdate = category));
 
-    scheduledStore.createScheduledTransaction({
-      name: 'Vacunas',
-      estimatedAmount: 40,
-      type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
-      categoryId: created.id,
-      sourceAccountId: account.id,
-      frequency: 'MONTHLY',
-      interval: 1,
-      nextExecutionDate: '2030-03-01',
-      autoApply: false,
-      active: true,
-    });
-
-    expect(catalogStore.deleteCategory(created.id)).toBe(true);
-
-    expect(catalogStore.categoryById(created.id)).toBeNull();
-    expect(movementsStore.movements().length).toBe(1);
-    expect(movementsStore.movements()[0].categoryId).toBe('unknown');
-    expect(movementsStore.movements()[0].amount).toBe(25);
-    expect(scheduledStore.scheduledTransactions().length).toBe(1);
-    expect(scheduledStore.scheduledTransactions()[0].categoryId).toBe('unknown');
+    expect(rootUpdate).toBeNull();
+    expect(systemUpdate).toBeNull();
+    expect(catalogStore.categories()).toEqual(before);
+    httpTesting.expectNone(`${BASE_URL}/categories/root`);
+    httpTesting.expectNone(`${BASE_URL}/categories/transfer`);
   });
 
-  it('restores the root category when persistence lost it', () => {
-    const stored = catalogStore
-      .categories()
-      .filter((category) => category.id !== 'unknown')
-      .map((category) => ({...category}));
-
-    localStorage.setItem(LOCAL_STORAGE_KEYS.categories, JSON.stringify(stored));
+  it('falls back to a valid icon and color when the server omits them', () => {
     catalogStore.loadCatalogs();
+    flushList([buildCategoryResponse({icon: null, color: null, displayName: 'Sin estilo'})]);
 
-    expect(catalogStore.rootCategory()?.id).toBe('unknown');
-    expect(catalogStore.categories().length).toBe(stored.length + 1);
+    expect(catalogStore.categories()[0]).toMatchObject({
+      icon: 'tag',
+      color: '#6B7280',
+    });
   });
 });

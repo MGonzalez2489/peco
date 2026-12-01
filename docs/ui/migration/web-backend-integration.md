@@ -925,13 +925,14 @@ signals.
 
 ### Phase 2 — Core catalogs and accounts
 
-- [ ] Wire `CatalogStore` to `CategoriesApiService` for category reads/writes and
-      keep all category state in that store.
-- [ ] Wire `AccountsStore` to `AccountsApiService` for reads/writes, pin and
-      delete-transfer, committing responses into that store.
-- [ ] Update account forms for integer cents and server version handling; submit
-      through the store, not directly through the API service.
-- [ ] Remove local seed constants once the server seeds the catalog and root account.
+- [x] done — Wire `CatalogStore` to `CategoriesApiService` for category reads and
+      writes; server rows and root/system flags are committed into the store.
+- [x] done — Wire `AccountsStore` to `AccountsApiService` for reads, writes, pin
+      and delete-transfer, committing server summaries and versions into the store.
+- [x] done — Update account forms for integer cents and optimistic `version`
+      handling; metadata-only edits submit through the store, not the API service.
+- [x] done — Remove local seed constants and client business seeding; the server
+      seeds the canonical categories and root account.
 
 ### Phase 3 — Ledger
 

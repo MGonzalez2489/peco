@@ -22,6 +22,22 @@
     </button>
   </div>
 
+  @if (catalogStore.loading()) {
+    <p role="status" aria-live="polite" class="text-sm text-slate-500 dark:text-slate-400">
+      Cargando categorías…
+    </p>
+  } @else if (catalogStore.error(); as error) {
+    <p
+      role="alert"
+      aria-live="assertive"
+      class="text-sm font-medium text-rose-600 dark:text-rose-400"
+    >
+      {{ error }}
+    </p>
+  } @else if (categories().length === 0) {
+    <p class="text-sm text-slate-500 dark:text-slate-400">Aún no hay categorías disponibles.</p>
+  }
+
   <ul
     class="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900"
   >
@@ -81,15 +97,6 @@
               >
                 <app-icon name="pencil" size="16" class="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                (click)="openDelete(category)"
-                [attr.aria-label]="'Eliminar categoría ' + category.displayName"
-                [title]="'Eliminar ' + category.displayName"
-                class="rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:text-slate-400 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
-              >
-                <app-icon name="trash-2" size="16" class="h-4 w-4" />
-              </button>
             }
           </div>
         </div>
@@ -103,11 +110,4 @@
   [category]="categoryToEdit()"
   (close)="closeForm()"
   (save)="saveCategory($event)"
-/>
-
-<app-category-delete-confirm-modal
-  [isOpen]="deleteOpen()"
-  [category]="categoryToDelete()"
-  (close)="closeDelete()"
-  (confirm)="confirmDelete()"
 />

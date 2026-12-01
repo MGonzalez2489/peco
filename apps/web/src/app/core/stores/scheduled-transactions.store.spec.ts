@@ -2,9 +2,9 @@ import {TestBed} from '@angular/core/testing';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '../constants/scheduled-transaction-type-map.constant';
 import {CreateScheduledTransactionDto} from '../dtos/create-scheduled-transaction.dto';
+import {provideFakeAccountsStore, provideFakeCatalogStore} from '../testing/fake-store-providers';
 import {todayIsoDate} from '../utils/today-iso-date.util';
 import {AccountsStore} from './accounts.store';
-import {CatalogStore} from './catalog.store';
 import {MovementsStore} from './movements.store';
 import {ScheduledTransactionsStore} from './scheduled-transactions.store';
 import {ScheduledTransactionTypeEnum} from '@peco/enums';
@@ -20,7 +20,12 @@ describe('ScheduledTransactionsStore', () => {
   beforeEach(() => {
     localStorage.clear();
     TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, ScheduledTransactionsStore],
+      providers: [
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+        MovementsStore,
+        ScheduledTransactionsStore,
+      ],
     });
 
     store = TestBed.inject(ScheduledTransactionsStore);
@@ -418,7 +423,12 @@ describe('ScheduledTransactionsStore', () => {
 
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [AccountsStore, CatalogStore, MovementsStore, ScheduledTransactionsStore],
+      providers: [
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
+        MovementsStore,
+        ScheduledTransactionsStore,
+      ],
     });
 
     const freshStore = TestBed.inject(ScheduledTransactionsStore);

@@ -19,8 +19,8 @@ import {
   DEFAULT_CATEGORY_COLOR,
 } from '@core/constants';
 import {Category, SelectOption} from '@core/models';
-import {CategoryApplyType} from '@core/types';
-import {pickRandom, toCategorySlug, toSoftCategoryColor} from '@core/utils';
+import {CategoryApplyType, CategoryDraft} from '@core/types';
+import {pickRandom, toSoftCategoryColor} from '@core/utils';
 import {
   AppIconComponent,
   AppSelectComponent,
@@ -48,7 +48,7 @@ export class CategoryFormModalComponent {
   readonly category = input<Category | null>(null);
 
   readonly close = output<void>();
-  readonly save = output<Omit<Category, 'id'>>();
+  readonly save = output<CategoryDraft>();
 
   private readonly fb = inject(FormBuilder);
 
@@ -99,12 +99,11 @@ export class CategoryFormModalComponent {
     this.category() ? 'Guardar cambios' : 'Crear categoría',
   );
 
-  protected readonly preview = computed<Omit<Category, 'id'>>(() => {
+  protected readonly preview = computed<CategoryDraft>(() => {
     const value = this.formValue();
     const displayName = value.displayName?.trim() ?? '';
 
     return {
-      name: toCategorySlug(displayName),
       displayName: displayName.length > 0 ? displayName : 'Nueva categoría',
       icon: value.icon ?? 'tag',
       color: value.color || DEFAULT_CATEGORY_COLOR,

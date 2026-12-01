@@ -9,6 +9,7 @@ const ACCOUNT: Account = {
   type: 'CASH',
   includeInTotal: true,
   createdAt: '2026-10-05T12:00:00.000Z',
+  version: 0,
 };
 
 const LATE_ACCOUNT: Account = {
@@ -18,6 +19,7 @@ const LATE_ACCOUNT: Account = {
   type: 'SAVINGS',
   includeInTotal: true,
   createdAt: '2026-11-05T12:00:00.000Z',
+  version: 0,
 };
 
 const MOVEMENTS: Movement[] = [

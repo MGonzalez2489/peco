@@ -1,5 +1,9 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {MovementsStore} from '@core/stores/movements.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
@@ -52,7 +56,7 @@ describe('MovementFormModalComponent', () => {
     localStorage.clear();
     TestBed.configureTestingModule({
       imports: [MovementFormModalComponent],
-      providers: [provideAppIcons()],
+      providers: [provideAppIcons(), provideFakeAccountsStore(), provideFakeCatalogStore()],
     });
 
     scheduledStore = TestBed.inject(ScheduledTransactionsStore);

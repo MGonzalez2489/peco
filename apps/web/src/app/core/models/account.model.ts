@@ -17,4 +17,6 @@ export interface Account {
   pinToHome?: boolean;
   isRoot?: boolean;
   note?: string;
+  /** Optimistic concurrency token supplied by the API. */
+  version: number;
 }

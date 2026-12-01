@@ -3,8 +3,6 @@ import {AMOUNT_SCHEMA_VERSION} from '../constants/amount-schema-version.constant
 import {APP_VERSION} from '../constants/app-version.constant';
 import {DEFAULT_USER_PREFERENCES} from '../constants/default-user-preferences.constant';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
-import {SEED_ACCOUNTS} from '../constants/seed-accounts.constant';
-import {SEED_CATEGORIES} from '../constants/seed-categories.constant';
 import {BackupData} from '../models/backup-data.model';
 import {UserPreferences} from '../models/user-preferences.model';
 import {UserPreferencesStore} from '../stores/user-preferences.store';
@@ -97,9 +95,11 @@ export class DataBackupService {
   resetAllData(): void {
     this.clearAppEntries();
 
-    this.writeValue(LOCAL_STORAGE_KEYS.accounts, SEED_ACCOUNTS);
+    // Business data is seeded by the API at registration; local reset only
+    // clears stale device state.
+    this.writeValue(LOCAL_STORAGE_KEYS.accounts, []);
     this.writeValue(LOCAL_STORAGE_KEYS.movements, []);
-    this.writeValue(LOCAL_STORAGE_KEYS.categories, SEED_CATEGORIES);
+    this.writeValue(LOCAL_STORAGE_KEYS.categories, []);
     this.writeValue(LOCAL_STORAGE_KEYS.scheduledTransactions, []);
     this.writeValue(LOCAL_STORAGE_KEYS.userPreferences, DEFAULT_USER_PREFERENCES);
     this.writeValue(LOCAL_STORAGE_KEYS.schemaVersion, AMOUNT_SCHEMA_VERSION);

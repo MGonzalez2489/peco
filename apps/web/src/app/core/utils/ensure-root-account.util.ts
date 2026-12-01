@@ -13,6 +13,12 @@ const withCreatedAt = (account: Account): Account => ({
   createdAt: account.createdAt ?? new Date().toISOString(),
 });
 
+/** Legacy device records predate optimistic locking and start at version zero. */
+const withVersion = (account: Account): Account => ({
+  ...account,
+  version: account.version ?? 0,
+});
+
 const isAccountType = (value: unknown): value is AccountType =>
   typeof value === 'string' && Object.hasOwn(ACCOUNT_TYPE_MAP, value);
 
@@ -28,7 +34,11 @@ const withType = (account: Account): Account => {
 };
 
 export const ensureRootAccount = (accounts: Account[]): Account[] => {
-  const normalized = accounts.map(withIncludeInTotal).map(withCreatedAt).map(withType);
+  const normalized = accounts
+    .map(withIncludeInTotal)
+    .map(withCreatedAt)
+    .map(withVersion)
+    .map(withType);
 
   if (normalized.length === 0) return normalized;
   if (normalized.some((account) => account.isRoot)) return normalized;

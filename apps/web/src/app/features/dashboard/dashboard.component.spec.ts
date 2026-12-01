@@ -1,8 +1,10 @@
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
-import {AccountsStore} from '@core/stores/accounts.store';
-import {CatalogStore} from '@core/stores/catalog.store';
+import {
+  provideFakeAccountsStore,
+  provideFakeCatalogStore,
+} from '@core/testing/fake-store-providers';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {MovementsStore} from '@core/stores/movements.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
@@ -17,8 +19,8 @@ describe('DashboardComponent', () => {
       providers: [
         provideRouter([]),
         provideAppIcons(),
-        AccountsStore,
-        CatalogStore,
+        provideFakeAccountsStore(),
+        provideFakeCatalogStore(),
         MovementsStore,
         ScheduledTransactionsStore,
       ],

@@ -17,17 +17,15 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import {ADJUSTMENT_CATEGORY_ID, ACCOUNT_TYPES} from '@core/constants';
+import {ACCOUNT_TYPES} from '@core/constants';
 import {Account, SelectOption} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
-import {MovementsStore} from '@core/stores/movements.store';
 import {AccountType} from '@core/types';
 import {fromCents, toAccountTypeOption, toCents} from '@core/utils';
 import {AppSelectComponent, ModalComponent} from '@shared/components';
 import {CurrencyInputDirective} from '@shared/directives';
-import {AccountTypeEnum, MovementTypeEnum} from '@peco/enums';
-
-const ADJUSTMENT_NOTE = 'Ajuste manual de saldo';
+import type {UpdateAccountRequest} from '@peco/contracts';
+import {AccountTypeEnum} from '@peco/enums';
 
 /** Rejects a negative value; only applied to account types that cannot be in debt. */
 const negativeBalanceForbidden = (control: AbstractControl): ValidationErrors | null =>
@@ -47,7 +45,6 @@ export class AccountFormModalComponent {
   readonly saved = output<void>();
 
   readonly accountsStore = inject(AccountsStore);
-  readonly movementsStore = inject(MovementsStore);
 
   private readonly fb = inject(FormBuilder);
 
@@ -99,18 +96,23 @@ export class AccountFormModalComponent {
 
     if (editing) {
       this.applyTypeValidators(editing.type);
+      this.form.controls.initialBalance.enable({emitEvent: false});
       this.form.reset({
         name: editing.name,
         type: editing.type,
         initialBalance: fromCents(editing.currentBalance),
         targetGoal: editing.targetGoal != null ? fromCents(editing.targetGoal) : null,
         creditLimit: editing.creditLimit != null ? fromCents(editing.creditLimit) : null,
-        includeInTotal: editing.includeInTotal ?? true,
-        pinToHome: editing.pinToHome ?? false,
+        includeInTotal: editing.includeInTotal,
+        pinToHome: editing.pinToHome,
         note: editing.note ?? '',
       });
+      // The server owns balances and updates them through the ledger, so the
+      // edit form only presents the current value as read-only information.
+      this.form.controls.initialBalance.disable({emitEvent: false});
     } else {
       this.applyTypeValidators(AccountTypeEnum.CASH.toString());
+      this.form.controls.initialBalance.enable({emitEvent: false});
       this.form.reset({
         name: '',
         type: AccountTypeEnum.CASH.toString(),
@@ -176,50 +178,46 @@ export class AccountFormModalComponent {
     const raw = this.form.getRawValue();
     const editing = this.account();
     const isCredit = raw.type === AccountTypeEnum.CREDIT.toString();
-    const targetGoal = isCredit || raw.targetGoal == null ? undefined : toCents(raw.targetGoal);
-    const creditLimit = !isCredit || raw.creditLimit == null ? undefined : toCents(raw.creditLimit);
-    // The form works in decimal dollars; the store and models persist cents.
-    const newBalanceInCents = toCents(raw.initialBalance ?? 0);
+    const targetGoal = isCredit || raw.targetGoal == null ? null : toCents(raw.targetGoal);
+    const creditLimit = !isCredit || raw.creditLimit == null ? null : toCents(raw.creditLimit);
+
+    const finish = (saved: unknown): void => {
+      if (!saved) return;
+      this.saved.emit();
+      this.closed.emit();
+    };
 
     if (editing) {
-      const delta = newBalanceInCents - editing.currentBalance;
-
-      if (delta !== 0) {
-        this.movementsStore.registerMovement({
-          accountId: editing.id,
-          categoryId: ADJUSTMENT_CATEGORY_ID,
-          type:
-            delta > 0 ? MovementTypeEnum.INCOME.toString() : MovementTypeEnum.EXPENSE.toString(),
-          amount: Math.abs(delta),
-          note: ADJUSTMENT_NOTE,
-        });
-      }
-
-      this.accountsStore.updateAccount(editing.id, {
+      // Only metadata is mutable here. Balances are changed through ledger
+      // movements, and the version prevents overwriting a concurrent edit.
+      const changes: UpdateAccountRequest = {
         name: raw.name?.trim() ?? '',
-        currentBalance: newBalanceInCents,
         type: raw.type ?? editing.type,
+        includeInTotal: raw.includeInTotal ?? true,
         targetGoal,
         creditLimit,
-        includeInTotal: raw.includeInTotal ?? true,
         pinToHome: raw.pinToHome ?? false,
-        note: raw.note?.trim() || undefined,
-      });
-    } else {
-      this.accountsStore.createAccount({
-        name: raw.name?.trim() ?? '',
-        initialBalance: newBalanceInCents,
-        type: raw.type ?? AccountTypeEnum.CASH.toString(),
-        targetGoal,
-        creditLimit,
-        includeInTotal: raw.includeInTotal ?? true,
-        pinToHome: raw.pinToHome ?? false,
-        note: raw.note?.trim() || undefined,
-      });
+        note: raw.note?.trim() || null,
+        version: editing.version,
+      };
+
+      this.accountsStore.updateAccount(editing.id, changes).subscribe(finish);
+      return;
     }
 
-    this.saved.emit();
-    this.closed.emit();
+    // The form works in decimal dollars; the API boundary uses integer cents.
+    this.accountsStore
+      .createAccount({
+        name: raw.name?.trim() ?? '',
+        initialBalance: toCents(raw.initialBalance ?? 0),
+        type: raw.type ?? AccountTypeEnum.CASH.toString(),
+        targetGoal: targetGoal ?? undefined,
+        creditLimit: creditLimit ?? undefined,
+        includeInTotal: raw.includeInTotal ?? true,
+        pinToHome: raw.pinToHome ?? false,
+        note: raw.note?.trim() || undefined,
+      })
+      .subscribe(finish);
   }
 
   errorFor<T>(field: FormControl<T>): string | null {
