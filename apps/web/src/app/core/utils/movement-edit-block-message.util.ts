@@ -6,7 +6,10 @@ import {todayIsoDate} from './today-iso-date.util';
 const LOCKED_MESSAGE = 'Los movimientos reversados u omitidos no se pueden editar.';
 const NOT_TODAY_MESSAGE = 'Solo se pueden editar movimientos registrados el día de hoy.';
 
-type EditableMovement = Pick<Movement, 'date' | 'isReversal' | 'isCanceled' | 'reversalId'>;
+type EditableMovement = Pick<
+  Movement,
+  'date' | 'isReversal' | 'isCanceled' | 'reversalId' | 'isReversed' | 'reversalOfPublicId'
+>;
 
 /**
  * Audit guard for the movement editing window.

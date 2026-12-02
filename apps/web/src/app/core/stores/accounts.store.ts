@@ -208,8 +208,8 @@ export const AccountsStore = signalStore(
         );
       },
       /**
-       * Transitional helper used by the not-yet-migrated movements store. New
-       * balance changes must go through the ledger API in later phases.
+       * Transitional helper used by local-only stores that are not yet migrated.
+       * Server-authoritative balance changes should use `applyBalanceUpdates`.
        */
       updateBalance(id: string, amount: number, operation: BalanceOperation): void {
         const sign = operation === 'ADD' ? 1 : -1;
@@ -221,6 +221,25 @@ export const AccountsStore = signalStore(
                 ? {...account, currentBalance: account.currentBalance + sign * amount}
                 : account,
             ),
+        });
+      },
+      /** Commits account balances and versions returned by the ledger API. */
+      applyBalanceUpdates(
+        updates: {accountPublicId: string; currentBalance: number; version: number}[],
+      ): void {
+        if (updates.length === 0) return;
+        const byId = new Map(updates.map((update) => [update.accountPublicId, update]));
+        patchState(store, {
+          accounts: store.accounts().map((account) => {
+            const update = byId.get(account.id);
+            return update
+              ? {
+                  ...account,
+                  currentBalance: update.currentBalance,
+                  version: update.version,
+                }
+              : account;
+          }),
         });
       },
       selectAccount(id: string | null): void {

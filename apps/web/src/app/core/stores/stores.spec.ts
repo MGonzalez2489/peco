@@ -184,11 +184,11 @@ describe('Finance stores', () => {
     });
     if (!movement) throw new Error('registerMovement must not return null');
 
-    expect(movementsStore.revertMovement(movement.id)).toBe(true);
+    movementsStore.revertMovement(movement.id).subscribe((ok) => expect(ok).toBe(true));
 
     const restored = accountsStore.accounts().find((account) => account.id === target.id);
     expect(restored?.currentBalance).toBe(baseline);
-    expect(movementsStore.revertMovement(movement.id)).toBe(false);
+    movementsStore.revertMovement(movement.id).subscribe((ok) => expect(ok).toBe(false));
   });
 
   it('filters movements and derives totals', () => {
@@ -390,7 +390,7 @@ describe('Finance stores', () => {
     if (!movement) throw new Error('registerMovement must not return null');
 
     expect(userPreferencesStore.hideReversal()).toBe(true);
-    expect(movementsStore.revertMovement(movement.id)).toBe(true);
+    movementsStore.revertMovement(movement.id).subscribe((ok) => expect(ok).toBe(true));
     expect(movementsStore.movements().length).toBe(2);
 
     expect(movementsStore.filteredMovements().length).toBe(0);
@@ -416,7 +416,7 @@ describe('Finance stores', () => {
 
     userPreferencesStore.updateMovementPreferences({hideReversal: false});
 
-    expect(movementsStore.revertMovement(movement.id)).toBe(true);
+    movementsStore.revertMovement(movement.id).subscribe((ok) => expect(ok).toBe(true));
 
     expect(movementsStore.filteredMovements().length).toBe(2);
     expect(movementsStore.movementsForAccount(account.id).length).toBe(2);
@@ -439,7 +439,7 @@ describe('Finance stores', () => {
     });
     if (!movement) throw new Error('registerMovement must not return null');
 
-    movementsStore.revertMovement(movement.id);
+    movementsStore.revertMovement(movement.id).subscribe();
 
     userPreferencesStore.updateMovementPreferences({hideReversal: false});
     expect(movementsStore.filteredMovements().length).toBe(2);
@@ -603,7 +603,7 @@ describe('Finance stores', () => {
       });
       if (!movement) throw new Error('registerMovement must not return null');
 
-      expect(movementsStore.revertMovement(movement.id)).toBe(true);
+      movementsStore.revertMovement(movement.id).subscribe((ok) => expect(ok).toBe(true));
       expect(
         movementsStore.editMovement(movement.id, {
           accountId: account.id,

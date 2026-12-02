@@ -129,10 +129,11 @@ export class MovementListComponent {
     }
 
     const movement = this.movementToRevert();
-    if (movement) {
-      this.movementsStore.revertMovement(movement.id);
-    }
-    this.movementToRevert.set(null);
+    if (!movement) return;
+
+    this.movementsStore.revertMovement(movement.id).subscribe((done) => {
+      if (done) this.movementToRevert.set(null);
+    });
   }
 
   cancelRevert(): void {

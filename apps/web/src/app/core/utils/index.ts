@@ -70,3 +70,4 @@ export * from './write-storage-array.util';
 export * from './is-same-month-and-year.util';
 export * from './map-account-response.util';
 export * from './map-category-response.util';
+export * from './map-movement-response.util';

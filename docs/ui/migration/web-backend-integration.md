@@ -936,11 +936,12 @@ signals.
 
 ### Phase 3 — Ledger
 
-- [ ] Wire movement list/detail/create/edit/delete through `MovementsApiService`
-      into `MovementsStore`; keep movement state in that store.
-- [ ] Route reversal through `POST /movements/:publicId/revert` from `MovementsStore`.
-- [ ] Commit server-returned balances and hydrated rows into the store.
-- [ ] Disable mutations for closed periods.
+- [x] done — Wire movement list/detail/create/edit/delete through
+      `MovementsApiService` into `MovementsStore`; keep movement state in that store.
+- [x] done — Route reversal through `POST /movements/:publicId/revert` from `MovementsStore`.
+- [x] done — Commit server-returned balances and hydrated rows into the store.
+- [x] done — Disable mutations for closed periods in the movements UI and keep
+      local transitional movement operations for stores not yet migrated.
 
 ### Phase 4 — Schedules and periods
 

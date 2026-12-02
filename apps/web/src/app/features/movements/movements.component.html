@@ -97,6 +97,7 @@
   [readOnly]="isPastPeriod()"
   (close)="closeMovementDetail()"
   (editRequested)="openEditMovement($event)"
+  (deleteRequested)="requestDeleteMovement($event)"
 />
 
 <app-movement-form-modal
@@ -106,3 +107,15 @@
 />
 
 <app-filtro-movimientos-modal [isOpen]="filtersOpen()" (closed)="filtersOpen.set(false)" />
+
+<app-confirm-modal
+  [isOpen]="movementToDelete() !== null"
+  title="Eliminar movimiento"
+  confirmLabel="Sí, eliminar"
+  cancelLabel="Cancelar"
+  (confirmed)="confirmDeleteMovement()"
+  (dismissed)="cancelDeleteMovement()"
+>
+  <p><strong>Esta acción eliminará el movimiento seleccionado.</strong></p>
+  <p class="mt-2">Los saldos afectados se actualizarán con la respuesta del servidor.</p>
+</app-confirm-modal>

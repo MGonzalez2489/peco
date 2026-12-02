@@ -209,6 +209,8 @@ export class MovementFormModalComponent {
 
     const raw = this.form.getRawValue();
     const editing = this.editMovement();
+    const amount = toCents(raw.amount ?? 0);
+    const note = raw.note?.trim() || undefined;
 
     if (editing) {
       const destinationId =
@@ -223,23 +225,23 @@ export class MovementFormModalComponent {
         return;
       }
 
-      const updated = this.movementsStore.editMovement(editing.id, {
-        accountId: raw.accountId ?? '',
-        categoryId: raw.categoryId ?? '',
-        // The input works in decimal dollars; movements persist integer cents.
-        amount: toCents(raw.amount ?? 0),
-        note: raw.note?.trim() || undefined,
-        targetAccountId: destinationId ?? undefined,
-      });
-
-      if (!updated) {
-        this.saveError.set(
-          this.movementsStore.error() ?? 'No se pudo editar el movimiento. Inténtalo de nuevo.',
-        );
-        return;
-      }
-
-      this.closed.emit();
+      this.movementsStore
+        .saveMovement(editing.id, {
+          accountId: raw.accountId ?? '',
+          categoryId: raw.categoryId ?? '',
+          amount,
+          note,
+          targetAccountId: destinationId ?? undefined,
+        })
+        .subscribe((updated) => {
+          if (!updated) {
+            this.saveError.set(
+              this.movementsStore.error() ?? 'No se pudo editar el movimiento. Inténtalo de nuevo.',
+            );
+            return;
+          }
+          this.closed.emit();
+        });
       return;
     }
 
@@ -251,17 +253,24 @@ export class MovementFormModalComponent {
     )
       return;
 
-    this.movementsStore.registerMovement({
-      accountId: raw.accountId ?? '',
-      categoryId: raw.categoryId ?? '',
-      type: raw.type ?? MovementTypeEnum.EXPENSE.toString(),
-      // The input works in decimal dollars; movements persist integer cents.
-      amount: toCents(raw.amount ?? 0),
-      note: raw.note?.trim() || undefined,
-      targetAccountId: destinationId ?? undefined,
-    });
-
-    this.closed.emit();
+    this.movementsStore
+      .createMovement({
+        accountId: raw.accountId ?? '',
+        categoryId: raw.categoryId ?? '',
+        type: raw.type ?? MovementTypeEnum.EXPENSE.toString(),
+        amount,
+        note,
+        targetAccountId: destinationId ?? undefined,
+      })
+      .subscribe((created) => {
+        if (!created) {
+          this.saveError.set(
+            this.movementsStore.error() ?? 'No se pudo crear el movimiento. Inténtalo de nuevo.',
+          );
+          return;
+        }
+        this.closed.emit();
+      });
   }
 
   errorFor<T>(field: FormControl<T>): string | null {

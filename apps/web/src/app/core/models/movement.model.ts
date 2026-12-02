@@ -12,8 +12,14 @@ export interface Movement {
   targetAccountId?: string;
   reversalId?: string;
   isReversal?: boolean;
+  isReversed?: boolean;
+  reversalOfPublicId?: string | null;
+  replacesPublicId?: string | null;
   isCanceled?: boolean;
   scheduledTransactionId?: string;
   /** ISO timestamp of the last edit, used for audit purposes. */
   updatedAt?: string;
+  createdAt?: string;
+  /** Optimistic concurrency token supplied by the API. */
+  version?: number;
 }
