@@ -48,8 +48,7 @@ export class SessionCacheService {
     this.catalogStore.loadCatalogs();
     this.movementsStore.loadMovements();
     this.scheduledStore.loadScheduledTransactions();
-    this.scheduledStore.autoApplyDueSchedules();
+    this.scheduledStore.autoApplyDueSchedules().subscribe();
     this.snapshotsStore.loadSnapshots();
-    this.snapshotsStore.verifyAndClosePreviousPeriods();
   }
 }

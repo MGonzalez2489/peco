@@ -127,6 +127,21 @@ export const createFakeAccountsStore = (initial: readonly Account[] = DEFAULT_FA
     );
   };
 
+  const applyBalanceUpdates = (
+    updates: {accountPublicId: string; currentBalance: number; version: number}[],
+  ): void => {
+    if (updates.length === 0) return;
+    const byId = new Map(updates.map((update) => [update.accountPublicId, update]));
+    accounts.update((items) =>
+      items.map((account) => {
+        const update = byId.get(account.id);
+        return update
+          ? {...account, currentBalance: update.currentBalance, version: update.version}
+          : account;
+      }),
+    );
+  };
+
   const createAccount = (dto: CreateAccountDto): Account => {
     const created = buildFakeAccount({
       id: crypto.randomUUID(),
@@ -225,6 +240,7 @@ export const createFakeAccountsStore = (initial: readonly Account[] = DEFAULT_FA
     deleteAccount,
     togglePin,
     updateBalance,
+    applyBalanceUpdates,
     selectAccount(id: string | null): void {
       selectedAccountId.set(id);
     },

@@ -1,4 +1,5 @@
 import {TestBed} from '@angular/core/testing';
+import {of} from 'rxjs';
 import {provideApiTesting} from '../api/api-testing.providers';
 import {AccountsStore} from '../stores/accounts.store';
 import {CatalogStore} from '../stores/catalog.store';
@@ -46,9 +47,8 @@ describe('SessionCacheService', () => {
       vi.spyOn(catalog, 'loadCatalogs'),
       vi.spyOn(movements, 'loadMovements'),
       vi.spyOn(scheduled, 'loadScheduledTransactions'),
-      vi.spyOn(scheduled, 'autoApplyDueSchedules'),
+      vi.spyOn(scheduled, 'autoApplyDueSchedules').mockReturnValue(of([])),
       vi.spyOn(snapshots, 'loadSnapshots'),
-      vi.spyOn(snapshots, 'verifyAndClosePreviousPeriods'),
     ];
 
     events.notifySignedIn();

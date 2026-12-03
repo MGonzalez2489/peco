@@ -58,6 +58,8 @@ export class ScheduledTransactionsStorageService {
       type: resolveScheduledTransactionType(item.type),
       frequency: item.frequency ?? RecurrenceFrequencyEnum.MONTHLY.toString(),
       interval,
+      anchorDate: item.anchorDate ?? item.nextExecutionDate,
+      version: typeof item.version === 'number' ? item.version : 0,
     };
   }
 }

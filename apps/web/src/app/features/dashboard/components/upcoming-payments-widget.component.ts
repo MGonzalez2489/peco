@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, effect, inject, signal} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {MOVEMENT_TYPE_PALETTE} from '@core/constants';
 import {Movement, ScheduledTransaction} from '@core/models';
@@ -171,7 +171,17 @@ export class UpcomingPaymentsWidgetComponent {
     }, 0),
   );
 
+  constructor() {
+    effect(() => {
+      const period = this.selectedPeriodKey();
+      this.scheduledStore.loadScheduledTransactionsForPeriod(period);
+      if (this.isCurrentPeriod()) this.scheduledStore.loadDueSchedules();
+    });
+  }
+
   openExecute(schedule: ScheduledTransaction): void {
+    if (this.isPastPeriod()) return;
+
     this.scheduleToExecute.set(schedule);
     this.executeOpen.set(true);
   }
@@ -183,13 +193,15 @@ export class UpcomingPaymentsWidgetComponent {
 
   applyExecution(amount: number): void {
     const schedule = this.scheduleToExecute();
-    if (!schedule) return;
+    if (!schedule || this.isPastPeriod()) return;
 
-    this.scheduledStore.executeScheduledTransaction(schedule.id, amount);
+    this.scheduledStore.executeScheduledTransaction(schedule.id, amount).subscribe();
     this.closeExecute();
   }
 
   cancelOccurrence(schedule: ScheduledTransaction): void {
-    this.scheduledStore.cancelScheduledOccurrence(schedule.id);
+    if (this.isPastPeriod()) return;
+
+    this.scheduledStore.cancelScheduledOccurrence(schedule.id).subscribe();
   }
 }

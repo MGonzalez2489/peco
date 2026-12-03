@@ -11,6 +11,7 @@ import {formatLocalDate, isScheduleDue, recurrenceLabel, toSoftCategoryColor} fr
 import {ScheduledTransaction} from '@core/models';
 import {CatalogStore} from '@core/stores/catalog.store';
 import {AccountsStore} from '@core/stores/accounts.store';
+import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
 import {ScheduledTransactionTypeKey} from '@core/types';
 import {AppIconComponent, ConfirmModalComponent} from '@shared/components';
@@ -36,6 +37,9 @@ export class ScheduledTransactionCardComponent {
   readonly accountsStore = inject(AccountsStore);
   readonly catalogStore = inject(CatalogStore);
   readonly scheduledStore = inject(ScheduledTransactionsStore);
+  private readonly globalPeriodStore = inject(GlobalPeriodStore);
+
+  readonly isPastPeriod = this.globalPeriodStore.isPastPeriod;
 
   protected readonly confirmDeleteVisible = signal(false);
   protected readonly isExpanded = signal(false);
@@ -126,7 +130,9 @@ export class ScheduledTransactionCardComponent {
   });
 
   toggleActive(): void {
-    this.scheduledStore.toggleScheduleActiveStatus(this.schedule().id);
+    if (this.isPastPeriod()) return;
+
+    this.scheduledStore.toggleScheduleActiveStatus(this.schedule().id).subscribe();
   }
 
   toggleExpanded(): void {
@@ -134,8 +140,11 @@ export class ScheduledTransactionCardComponent {
   }
 
   requestDelete(): void {
+    if (this.isPastPeriod()) return;
+
     this.confirmDeleteVisible.set(false);
-    this.scheduledStore.deleteScheduledTransaction(this.schedule().id);
-    this.deleted.emit(this.schedule());
+    this.scheduledStore.deleteScheduledTransaction(this.schedule().id).subscribe((deleted) => {
+      if (deleted) this.deleted.emit(this.schedule());
+    });
   }
 }

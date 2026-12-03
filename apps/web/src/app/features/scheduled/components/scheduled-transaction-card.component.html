@@ -134,7 +134,8 @@
         <button
           type="button"
           (click)="toggleActive()"
-          class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
+          [disabled]="isPastPeriod()"
+          class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
         >
           {{ schedule().active ? 'Pausar' : 'Activar' }}
         </button>
@@ -142,7 +143,7 @@
         <button
           type="button"
           (click)="executed.emit(schedule())"
-          [disabled]="!canExecute()"
+          [disabled]="!canExecute() || isPastPeriod()"
           [title]="isFutureSchedule() ? availabilityMessage() : null"
           [attr.aria-describedby]="isFutureSchedule() ? 'execute-hint-' + schedule().id : null"
           class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
@@ -153,7 +154,8 @@
         <button
           type="button"
           (click)="edited.emit(schedule())"
-          class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
+          [disabled]="isPastPeriod()"
+          class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
         >
           Editar
         </button>
@@ -161,7 +163,7 @@
         <button
           type="button"
           (click)="canceled.emit(schedule())"
-          [disabled]="!schedule().active || isFutureSchedule()"
+          [disabled]="!schedule().active || isFutureSchedule() || isPastPeriod()"
           [title]="isFutureSchedule() ? availabilityMessage() : null"
           class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500/60 dark:hover:text-indigo-400"
         >
@@ -171,7 +173,8 @@
         <button
           type="button"
           (click)="confirmDeleteVisible.set(true)"
-          class="ml-auto rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:text-rose-400 dark:hover:bg-rose-500/10"
+          [disabled]="isPastPeriod()"
+          class="ml-auto rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:cursor-not-allowed disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-500/10"
         >
           Eliminar
         </button>

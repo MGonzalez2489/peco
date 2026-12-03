@@ -14,23 +14,36 @@ import {
   withMethods,
   withState,
 } from '@ngrx/signals';
+import type {
+  CreateScheduledTransactionRequest,
+  ListDueSchedulesQuery,
+  ListScheduledTransactionsQuery,
+  ScheduledTransactionResponse,
+  UpdateScheduledTransactionRequest,
+} from '@peco/contracts';
+import {Observable, catchError, map, of, tap} from 'rxjs';
+import {ScheduledTransactionsApiService} from '../api/scheduled-transactions-api.service';
 import {CreateScheduledTransactionDto} from '../dtos/create-scheduled-transaction.dto';
-import {IconName} from '@shared/components/app-icon/app-icon.component';
 import {MonthlyCommitmentsSummary} from '../models/monthly-commitments.model';
 import {ScheduledTransaction} from '../models/scheduled-transaction.model';
 import {ScheduledTransactionsStorageService} from '../services/scheduled-transactions-storage.service';
+import {mapMovementResponse} from '../utils/map-movement-response.util';
+import {mapScheduledTransactionResponse} from '../utils/map-scheduled-transaction-response.util';
 import {isIncomeSchedule} from '../utils/is-income-schedule.util';
 import {isScheduleDue} from '../utils/is-schedule-due.util';
 import {monthlyEquivalent} from '../utils/monthly-equivalent.util';
 import {nextExecutionDate} from '../utils/next-execution-date.util';
+import {toPeriod} from '../utils/to-period.util';
 import {todayIsoDate} from '../utils/today-iso-date.util';
 import {toIsoDate} from '../utils/to-iso-date.util';
 import {toMovementType} from '../utils/to-movement-type.util';
 import {MovementFilterType} from '../types/movement-filter-type.type';
 import {AccountsStore} from './accounts.store';
+import {AuthTokenStore} from './auth-token.store';
 import {CatalogStore} from './catalog.store';
 import {MovementsStore} from './movements.store';
-import {ScheduledTransactionTypeEnum} from '@peco/enums';
+import {ScheduledExecutionStatusEnum, ScheduledTransactionTypeEnum} from '@peco/enums';
+import {IconName} from '@shared/components/app-icon/app-icon.component';
 
 export interface CategoryDistributionItem {
   categoryId: string;
@@ -41,8 +54,16 @@ export interface CategoryDistributionItem {
   percentage: number;
 }
 
+interface DueSchedulesMeta {
+  pendingOccurrences: number;
+  skippedWhileInactive: number;
+}
+
 interface ScheduledTransactionsState {
   scheduledTransactions: ScheduledTransaction[];
+  dueSchedules: ScheduledTransaction[];
+  dueLoaded: boolean;
+  dueMeta: DueSchedulesMeta;
   isLoading: boolean;
   timeframeFilterDays: number;
   searchQuery: string;
@@ -52,9 +73,13 @@ interface ScheduledTransactionsState {
 
 const DEFAULT_TIMEFRAME_DAYS = 30;
 const FALLBACK_CATEGORY_COLOR = '#94a3b8';
+const EMPTY_DUE_META: DueSchedulesMeta = {pendingOccurrences: 0, skippedWhileInactive: 0};
 
 const initialState = (): ScheduledTransactionsState => ({
   scheduledTransactions: inject(ScheduledTransactionsStorageService).getAll(),
+  dueSchedules: [],
+  dueLoaded: false,
+  dueMeta: EMPTY_DUE_META,
   isLoading: false,
   timeframeFilterDays: DEFAULT_TIMEFRAME_DAYS,
   searchQuery: '',
@@ -70,7 +95,15 @@ export const ScheduledTransactionsStore = signalStore(
   withState(initialState),
   withCallState(),
   withComputed(
-    ({scheduledTransactions, timeframeFilterDays, searchQuery, typeFilter, selectedCategoryId}) => {
+    ({
+      scheduledTransactions,
+      dueSchedules,
+      dueLoaded,
+      timeframeFilterDays,
+      searchQuery,
+      typeFilter,
+      selectedCategoryId,
+    }) => {
       const accountsStore = inject(AccountsStore);
       const catalogStore = inject(CatalogStore);
 
@@ -80,6 +113,16 @@ export const ScheduledTransactionsStore = signalStore(
 
       const timeframeLimitDate = computed(() =>
         toIsoDate(new Date(Date.now() + timeframeFilterDays() * 86_400_000)),
+      );
+
+      const localDueSchedules = computed(() =>
+        [...activeSchedules()]
+          .filter((item) => item.nextExecutionDate <= today())
+          .sort(byNextExecutionAscending),
+      );
+
+      const dueTodayOrOverdue = computed(() =>
+        dueLoaded() ? [...dueSchedules()].sort(byNextExecutionAscending) : localDueSchedules(),
       );
 
       const monthlyCommitmentsSummary = computed<MonthlyCommitmentsSummary>(() =>
@@ -183,11 +226,7 @@ export const ScheduledTransactionsStore = signalStore(
         ),
         today,
         timeframeLimitDate,
-        dueTodayOrOverdue: computed(() =>
-          [...activeSchedules()]
-            .filter((item) => item.nextExecutionDate <= today())
-            .sort(byNextExecutionAscending),
-        ),
+        dueTodayOrOverdue,
         upcomingInTimeframe: computed(() =>
           [...activeSchedules()]
             .filter(
@@ -208,7 +247,7 @@ export const ScheduledTransactionsStore = signalStore(
           return Math.min(100, Math.max(0, Math.round((totalExpenses / totalIncome) * 100)));
         }),
         hasOverdueSchedules: computed(() =>
-          activeSchedules().some((item) => item.nextExecutionDate < today()),
+          dueTodayOrOverdue().some((item) => item.nextExecutionDate < today()),
         ),
         filteredSchedules,
         totalFilteredCount: computed(() => filteredSchedules().length),
@@ -236,13 +275,103 @@ export const ScheduledTransactionsStore = signalStore(
     },
   ),
   withMethods((store) => {
+    const api = inject(ScheduledTransactionsApiService);
     const storage = inject(ScheduledTransactionsStorageService);
+    const authTokenStore = inject(AuthTokenStore);
+    const accountsStore = inject(AccountsStore);
     const movementsStore = inject(MovementsStore);
 
-    const commit = (items: ScheduledTransaction[]): void => {
+    const commitLocal = (items: ScheduledTransaction[]): void => {
       patchState(store, {scheduledTransactions: items});
       storage.saveAll(items);
     };
+
+    const commitRemote = (items: ScheduledTransaction[]): void => {
+      patchState(store, {scheduledTransactions: items});
+    };
+
+    const upsertRemote = (item: ScheduledTransaction): void => {
+      const exists = store.scheduledTransactions().some((entry) => entry.id === item.id);
+      commitRemote(
+        exists
+          ? store.scheduledTransactions().map((entry) => (entry.id === item.id ? item : entry))
+          : [...store.scheduledTransactions(), item],
+      );
+    };
+
+    const toCreateRequest = (
+      dto: CreateScheduledTransactionDto,
+    ): CreateScheduledTransactionRequest => ({
+      name: dto.name.trim(),
+      estimatedAmount: dto.estimatedAmount,
+      type: dto.type.key,
+      categoryPublicId: dto.categoryId,
+      sourceAccountPublicId: dto.sourceAccountId,
+      ...(dto.destinationAccountId ? {destinationAccountPublicId: dto.destinationAccountId} : {}),
+      frequency: dto.frequency,
+      interval: dto.interval ?? 1,
+      anchorDate: dto.anchorDate ?? dto.nextExecutionDate,
+      autoApply: dto.autoApply,
+      ...(dto.totalOccurrences !== undefined ? {totalOccurrences: dto.totalOccurrences} : {}),
+      ...(dto.endDate !== undefined ? {endDate: dto.endDate} : {}),
+    });
+
+    const toUpdateRequest = (item: ScheduledTransaction): UpdateScheduledTransactionRequest => ({
+      name: item.name.trim(),
+      estimatedAmount: item.estimatedAmount,
+      type: item.type.key,
+      categoryPublicId: item.categoryId,
+      sourceAccountPublicId: item.sourceAccountId,
+      destinationAccountPublicId: item.destinationAccountId ?? null,
+      frequency: item.frequency,
+      interval: item.interval ?? 1,
+      anchorDate: item.anchorDate,
+      autoApply: item.autoApply,
+      totalOccurrences: item.totalOccurrences ?? null,
+      endDate: item.endDate ?? null,
+      version: item.version,
+    });
+
+    const removeDueSchedule = (id: string): void => {
+      if (!store.dueLoaded()) return;
+      patchState(store, {
+        dueSchedules: store.dueSchedules().filter((item) => item.id !== id),
+      });
+    };
+
+    const syncDueAfterChange = (schedule: ScheduledTransaction): void => {
+      if (!store.dueLoaded()) return;
+
+      const withoutSchedule = store.dueSchedules().filter((item) => item.id !== schedule.id);
+      const isDue = schedule.active && isScheduleDue(schedule.nextExecutionDate, todayIsoDate());
+
+      patchState(store, {
+        dueSchedules: isDue
+          ? [...withoutSchedule, schedule].sort(byNextExecutionAscending)
+          : withoutSchedule,
+      });
+    };
+
+    const commitScheduleResponse = (
+      response: ScheduledTransactionResponse,
+    ): ScheduledTransaction => {
+      const schedule = mapScheduledTransactionResponse(response);
+      upsertRemote(schedule);
+      syncDueAfterChange(schedule);
+      return schedule;
+    };
+
+    const fail = <T>(error: unknown): Observable<T | null> => {
+      patchState(store, setError(error));
+      return of(null);
+    };
+
+    const failBoolean = (error: unknown): Observable<boolean> => {
+      patchState(store, setError(error));
+      return of(false);
+    };
+
+    // ── Local fallback for unauthenticated sessions ──
 
     const isStopConditionMet = (item: ScheduledTransaction): boolean => {
       const reachedOccurrences =
@@ -268,15 +397,64 @@ export const ScheduledTransactionsStore = signalStore(
       return isStopConditionMet(advanced) ? {...advanced, active: false} : advanced;
     };
 
-    const advanceOccurrence = (id: string): void => {
-      commit(
+    const advanceOccurrenceLocal = (id: string): void => {
+      commitLocal(
         store
           .scheduledTransactions()
           .map((item) => (item.id === id ? advanceSchedule(item) : item)),
       );
     };
 
-    const executeSchedule = (id: string, actualAmount?: number): boolean => {
+    const createLocal = (dto: CreateScheduledTransactionDto): ScheduledTransaction => {
+      const now = new Date().toISOString();
+      const item: ScheduledTransaction = {
+        ...dto,
+        id: crypto.randomUUID(),
+        anchorDate: dto.anchorDate ?? dto.nextExecutionDate,
+        active: dto.active ?? true,
+        completedOccurrences: 0,
+        version: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      commitLocal([...store.scheduledTransactions(), item]);
+      patchState(store, setLoaded());
+      return item;
+    };
+
+    const updateLocal = (item: ScheduledTransaction): ScheduledTransaction | null => {
+      const existing = store.scheduledTransactions().find((entry) => entry.id === item.id);
+      if (!existing) return null;
+
+      const updated: ScheduledTransaction = {
+        ...existing,
+        ...item,
+        id: existing.id,
+        anchorDate: item.anchorDate ?? existing.anchorDate,
+        version: existing.version,
+        updatedAt: new Date().toISOString(),
+      };
+      commitLocal(
+        store.scheduledTransactions().map((entry) => (entry.id === existing.id ? updated : entry)),
+      );
+      return updated;
+    };
+
+    const toggleLocal = (id: string): ScheduledTransaction | null => {
+      const existing = store.scheduledTransactions().find((item) => item.id === id);
+      if (!existing) return null;
+
+      const updated: ScheduledTransaction = {
+        ...existing,
+        active: !existing.active,
+        updatedAt: new Date().toISOString(),
+      };
+      commitLocal(store.scheduledTransactions().map((item) => (item.id === id ? updated : item)));
+      return updated;
+    };
+
+    const executeLocal = (id: string, actualAmount?: number): boolean => {
       const item = store.scheduledTransactions().find((entry) => entry.id === id);
       if (!item) return false;
       if (!isScheduleDue(item.nextExecutionDate, todayIsoDate())) return false;
@@ -293,70 +471,184 @@ export const ScheduledTransactionsStore = signalStore(
 
       if (!movement) return false;
 
-      advanceOccurrence(id);
+      advanceOccurrenceLocal(id);
       return true;
     };
 
+    const cancelLocal = (id: string): boolean => {
+      const item = store.scheduledTransactions().find((entry) => entry.id === id);
+      if (!item) return false;
+
+      const movement = movementsStore.registerCanceledMovement({
+        accountId: item.sourceAccountId,
+        categoryId: item.categoryId,
+        type: toMovementType(item.type.key),
+        amount: item.estimatedAmount,
+        targetAccountId: item.destinationAccountId,
+        note: `${item.name} — omitido`,
+        scheduledTransactionId: item.id,
+      });
+
+      if (!movement) return false;
+
+      advanceOccurrenceLocal(id);
+      return true;
+    };
+
+    const autoApplyLocal = (): string[] => {
+      const today = todayIsoDate();
+      const dueIds = store
+        .activeSchedules()
+        .filter((item) => item.autoApply && isScheduleDue(item.nextExecutionDate, today))
+        .map((item) => item.id);
+
+      const executedIds: string[] = [];
+      try {
+        for (const id of dueIds) {
+          if (executeLocal(id)) executedIds.push(id);
+        }
+      } catch {
+        // A storage failure while advancing one schedule must never block
+        // the app from starting; keep the occurrences already applied.
+      }
+
+      return executedIds;
+    };
+
     return {
-      loadScheduledTransactions(): void {
+      loadScheduledTransactions(
+        query: Omit<ListScheduledTransactionsQuery, 'limit'> & {limit?: number} = {},
+      ): void {
+        if (!authTokenStore.isAuthenticated()) {
+          patchState(store, {scheduledTransactions: storage.getAll()});
+          patchState(store, setLoaded());
+          return;
+        }
+
         patchState(store, setLoading());
-        patchState(store, {isLoading: true});
-        try {
-          commit(storage.getAll());
-          patchState(store, setLoaded());
-        } catch (error) {
-          patchState(store, setError(error));
-        } finally {
-          patchState(store, {isLoading: false});
-        }
+        api.list(query).subscribe({
+          next: (result) => {
+            patchState(store, {
+              scheduledTransactions: result.data.map(mapScheduledTransactionResponse),
+            });
+            patchState(store, setLoaded());
+          },
+          error: (error: unknown) => patchState(store, setError(error)),
+        });
       },
-      createScheduledTransaction(dto: CreateScheduledTransactionDto): ScheduledTransaction | null {
-        try {
-          const now = new Date().toISOString();
-          const item: ScheduledTransaction = {
-            ...dto,
-            id: crypto.randomUUID(),
-            completedOccurrences: 0,
-            createdAt: now,
-            updatedAt: now,
-          };
-
-          commit([...store.scheduledTransactions(), item]);
-          patchState(store, setLoaded());
-
-          return item;
-        } catch (error) {
-          patchState(store, setError(error));
-          return null;
-        }
+      loadScheduledTransactionsForPeriod(period: string): void {
+        this.loadScheduledTransactions({period});
       },
-      updateScheduledTransaction(item: ScheduledTransaction): void {
-        commit(
-          store
-            .scheduledTransactions()
-            .map((entry) =>
-              entry.id === item.id
-                ? {...item, id: entry.id, updatedAt: new Date().toISOString()}
-                : entry,
-            ),
+      loadDueSchedules(query: ListDueSchedulesQuery = {}): void {
+        if (!authTokenStore.isAuthenticated()) {
+          patchState(store, {
+            dueSchedules: store
+              .activeSchedules()
+              .filter((item) => item.nextExecutionDate <= todayIsoDate())
+              .sort(byNextExecutionAscending),
+            dueLoaded: true,
+            dueMeta: EMPTY_DUE_META,
+          });
+          patchState(store, setLoaded());
+          return;
+        }
+
+        patchState(store, setLoading());
+        api.listDue(query).subscribe({
+          next: (result) => {
+            patchState(store, {
+              dueSchedules: result.data.map(mapScheduledTransactionResponse),
+              dueLoaded: true,
+              dueMeta: {
+                pendingOccurrences: result.meta.pendingOccurrences,
+                skippedWhileInactive: result.meta.skippedWhileInactive,
+              },
+            });
+            patchState(store, setLoaded());
+          },
+          error: (error: unknown) => patchState(store, setError(error)),
+        });
+      },
+      loadScheduleDetail(publicId: string): Observable<ScheduledTransaction | null> {
+        if (!authTokenStore.isAuthenticated()) {
+          return of(store.scheduledTransactions().find((item) => item.id === publicId) ?? null);
+        }
+
+        patchState(store, setLoading());
+        return api.getByPublicId(publicId).pipe(
+          tap((response) => {
+            upsertRemote(mapScheduledTransactionResponse(response));
+            patchState(store, setLoaded());
+          }),
+          map((response) => mapScheduledTransactionResponse(response)),
+          catchError((error: unknown) => fail<ScheduledTransaction>(error)),
         );
       },
-      toggleScheduleActiveStatus(id: string): void {
-        commit(
-          store
-            .scheduledTransactions()
-            .map((item) =>
-              item.id === id
-                ? {...item, active: !item.active, updatedAt: new Date().toISOString()}
-                : item,
-            ),
+      createScheduledTransaction(
+        dto: CreateScheduledTransactionDto,
+      ): Observable<ScheduledTransaction | null> {
+        if (!authTokenStore.isAuthenticated()) return of(createLocal(dto));
+
+        patchState(store, setLoading());
+        return api.create(toCreateRequest(dto)).pipe(
+          tap((response) => {
+            upsertRemote(mapScheduledTransactionResponse(response));
+            patchState(store, setLoaded());
+          }),
+          map((response) => mapScheduledTransactionResponse(response)),
+          catchError((error: unknown) => fail<ScheduledTransaction>(error)),
         );
       },
-      deleteScheduledTransaction(id: string): boolean {
-        if (!store.scheduledTransactions().some((item) => item.id === id)) return false;
+      updateScheduledTransaction(
+        item: ScheduledTransaction,
+      ): Observable<ScheduledTransaction | null> {
+        if (!authTokenStore.isAuthenticated()) return of(updateLocal(item));
 
-        commit(store.scheduledTransactions().filter((item) => item.id !== id));
-        return true;
+        patchState(store, setLoading());
+        return api.update(item.id, toUpdateRequest(item)).pipe(
+          tap((response) => {
+            upsertRemote(mapScheduledTransactionResponse(response));
+            patchState(store, setLoaded());
+          }),
+          map((response) => mapScheduledTransactionResponse(response)),
+          catchError((error: unknown) => fail<ScheduledTransaction>(error)),
+        );
+      },
+      toggleScheduleActiveStatus(id: string): Observable<ScheduledTransaction | null> {
+        if (!authTokenStore.isAuthenticated()) return of(toggleLocal(id));
+
+        const target = store.scheduledTransactions().find((item) => item.id === id);
+        if (!target) return of(null);
+
+        patchState(store, setLoading());
+        return api.toggle(id, {active: !target.active, version: target.version}).pipe(
+          tap((response) => {
+            commitScheduleResponse(response);
+            patchState(store, setLoaded());
+          }),
+          map((response) => mapScheduledTransactionResponse(response)),
+          catchError((error: unknown) => fail<ScheduledTransaction>(error)),
+        );
+      },
+      deleteScheduledTransaction(id: string): Observable<boolean> {
+        if (!authTokenStore.isAuthenticated()) {
+          if (!store.scheduledTransactions().some((item) => item.id === id)) return of(false);
+
+          commitLocal(store.scheduledTransactions().filter((item) => item.id !== id));
+          removeDueSchedule(id);
+          return of(true);
+        }
+
+        patchState(store, setLoading());
+        return api.delete(id).pipe(
+          tap(() => {
+            commitRemote(store.scheduledTransactions().filter((item) => item.id !== id));
+            removeDueSchedule(id);
+            patchState(store, setLoaded());
+          }),
+          map(() => true),
+          catchError((error: unknown) => failBoolean(error)),
+        );
       },
       reassignCategoryId(sourceCategoryId: string, targetCategoryId: string): void {
         if (sourceCategoryId === targetCategoryId) return;
@@ -364,7 +656,7 @@ export const ScheduledTransactionsStore = signalStore(
           return;
         }
 
-        commit(
+        commitLocal(
           store
             .scheduledTransactions()
             .map((item) =>
@@ -384,56 +676,90 @@ export const ScheduledTransactionsStore = signalStore(
       setTimeframeFilterDays(days: number): void {
         patchState(store, {timeframeFilterDays: Math.max(1, Math.round(days))});
       },
-      executeScheduledTransaction(id: string, actualAmount?: number): boolean {
-        return executeSchedule(id, actualAmount);
+      executeScheduledTransaction(id: string, actualAmount?: number): Observable<boolean> {
+        if (!authTokenStore.isAuthenticated()) return of(executeLocal(id, actualAmount));
+
+        patchState(store, setLoading());
+        return api.execute(id, actualAmount === undefined ? {} : {actualAmount}).pipe(
+          tap((response) => {
+            commitScheduleResponse(response.schedule);
+            if (response.movement) {
+              movementsStore.commitServerMovement(mapMovementResponse(response.movement));
+            }
+            accountsStore.applyBalanceUpdates(response.balances);
+            patchState(store, setLoaded());
+          }),
+          map(() => true),
+          catchError((error: unknown) => failBoolean(error)),
+        );
       },
       /**
-       * Registers a movement for every active schedule that is due today or
-       * overdue and has `autoApply` enabled. It runs once when the app opens,
-       * so already executed occurrences never repeat in the same session.
-       * Returns the ids of the schedules that were applied.
+       * Applies every missed occurrence once. Authenticated sessions use the
+       * server catch-up endpoint; the local fallback keeps unauthenticated
+       * development and tests working until the session is established.
        */
-      autoApplyDueSchedules(): string[] {
-        const today = todayIsoDate();
-        const dueIds = store
-          .activeSchedules()
-          .filter((item) => item.autoApply && isScheduleDue(item.nextExecutionDate, today))
-          .map((item) => item.id);
+      autoApplyDueSchedules(asOf?: string): Observable<string[]> {
+        if (!authTokenStore.isAuthenticated()) return of(autoApplyLocal());
 
-        const executedIds: string[] = [];
-        try {
-          for (const id of dueIds) {
-            if (executeSchedule(id)) executedIds.push(id);
-          }
-        } catch {
-          // A storage failure while advancing one schedule must never block
-          // the app from starting; keep the occurrences already applied.
-        }
+        patchState(store, setLoading());
+        return api.applyDue(asOf ? {asOf} : {}).pipe(
+          tap((response) => {
+            if (response.schedules.length > 0) {
+              const incoming = response.schedules.map(mapScheduledTransactionResponse);
+              const byId = new Map(incoming.map((item) => [item.id, item]));
+              const existingIds = new Set(store.scheduledTransactions().map((item) => item.id));
+              const merged = store
+                .scheduledTransactions()
+                .map((item) => byId.get(item.id) ?? item)
+                .concat(incoming.filter((item) => !existingIds.has(item.id)));
 
-        return executedIds;
+              commitRemote(merged);
+            }
+
+            if (response.applied > 0) {
+              const period = toPeriod(response.asOf);
+              if (period) movementsStore.loadMovementsForPeriod(period);
+            }
+
+            patchState(store, setLoaded());
+            this.loadDueSchedules();
+          }),
+          map((response) =>
+            response.results
+              .filter(
+                (result) =>
+                  result.status === ScheduledExecutionStatusEnum.APPLIED.toString() &&
+                  result.movementPublicId !== null,
+              )
+              .map((result) => result.schedulePublicId),
+          ),
+          catchError((error: unknown) => {
+            patchState(store, setError(error));
+            return of([]);
+          }),
+        );
       },
-      cancelScheduledOccurrence(id: string): boolean {
-        const item = store.scheduledTransactions().find((entry) => entry.id === id);
-        if (!item) return false;
+      cancelScheduledOccurrence(id: string): Observable<boolean> {
+        if (!authTokenStore.isAuthenticated()) return of(cancelLocal(id));
 
-        const movement = movementsStore.registerCanceledMovement({
-          accountId: item.sourceAccountId,
-          categoryId: item.categoryId,
-          type: toMovementType(item.type.key),
-          amount: item.estimatedAmount,
-          targetAccountId: item.destinationAccountId,
-          note: `${item.name} — omitido`,
-          scheduledTransactionId: item.id,
-        });
-
-        if (!movement) return false;
-
-        advanceOccurrence(id);
-        return true;
+        const target = store.scheduledTransactions().find((item) => item.id === id);
+        patchState(store, setLoading());
+        return api.cancelOccurrence(id, target ? {note: `${target.name} — omitido`} : {}).pipe(
+          tap((response) => {
+            commitScheduleResponse(response.schedule);
+            movementsStore.commitServerMovement(mapMovementResponse(response.movement));
+            patchState(store, setLoaded());
+          }),
+          map(() => true),
+          catchError((error: unknown) => failBoolean(error)),
+        );
       },
       reset(): void {
         patchState(store, {
           scheduledTransactions: [],
+          dueSchedules: [],
+          dueLoaded: false,
+          dueMeta: EMPTY_DUE_META,
           isLoading: false,
           timeframeFilterDays: DEFAULT_TIMEFRAME_DAYS,
           searchQuery: '',
@@ -466,7 +792,8 @@ export const ScheduledTransactionsStore = signalStore(
   withHooks({
     onInit(store) {
       store.loadScheduledTransactions();
-      store.autoApplyDueSchedules();
+      store.loadDueSchedules();
+      store.autoApplyDueSchedules().subscribe();
     },
   }),
   withDevtools('ScheduledTransactionsStore'),

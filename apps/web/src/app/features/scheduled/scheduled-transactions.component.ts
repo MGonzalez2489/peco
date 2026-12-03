@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, effect, inject, signal} from '@angular/core';
 import {DistributionChartItem, Movement, ScheduledTransaction} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
@@ -184,6 +184,13 @@ export class ScheduledTransactionsComponent {
     return 'bg-emerald-500';
   });
 
+  constructor() {
+    effect(() => {
+      const period = this.selectedPeriodKey();
+      this.scheduledStore.loadScheduledTransactionsForPeriod(period);
+    });
+  }
+
   openCreate(): void {
     if (this.isPastPeriod()) return;
 
@@ -219,14 +226,14 @@ export class ScheduledTransactionsComponent {
     const schedule = this.scheduleToExecute();
     if (!schedule || this.isPastPeriod()) return;
 
-    this.scheduledStore.executeScheduledTransaction(schedule.id, amount);
+    this.scheduledStore.executeScheduledTransaction(schedule.id, amount).subscribe();
     this.closeExecute();
   }
 
   cancelOccurrence(schedule: ScheduledTransaction): void {
     if (this.isPastPeriod()) return;
 
-    this.scheduledStore.cancelScheduledOccurrence(schedule.id);
+    this.scheduledStore.cancelScheduledOccurrence(schedule.id).subscribe();
   }
 
   onSearch(query: string): void {

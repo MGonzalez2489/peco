@@ -30,10 +30,12 @@ describe('ScheduledTransactionCardComponent', () => {
     sourceAccountId: 'c-cash',
     frequency: 'MONTHLY',
     interval: 1,
+    anchorDate: nextExecutionDate,
     nextExecutionDate,
     autoApply: false,
     active: true,
     completedOccurrences: 0,
+    version: 0,
     createdAt: '2020-01-01T00:00:00.000Z',
     updatedAt: '2020-01-01T00:00:00.000Z',
   });

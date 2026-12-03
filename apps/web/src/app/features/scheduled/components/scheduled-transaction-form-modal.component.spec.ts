@@ -1,4 +1,5 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
+import {Observable} from 'rxjs';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '@core/constants';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
 import {
@@ -11,6 +12,19 @@ import {ScheduledTransactionTypeKey} from '@core/types';
 import {defaultStopDate, todayIsoDate, tomorrowIsoDate} from '@core/utils';
 import {ScheduledTransactionFormModalComponent} from './scheduled-transaction-form-modal.component';
 import {ScheduledTransactionTypeEnum} from '@peco/enums';
+
+/** Unwraps a synchronous (local fallback) observable into its first value. */
+const resolveValue = <T>(source: Observable<T>): T => {
+  let value: T | undefined;
+  let emitted = false;
+  source.subscribe((next) => {
+    value = next;
+    emitted = true;
+  });
+
+  if (!emitted) throw new Error('Observable did not emit a value');
+  return value as T;
+};
 
 describe('ScheduledTransactionFormModalComponent', () => {
   let fixture: ComponentFixture<ScheduledTransactionFormModalComponent>;
@@ -88,6 +102,8 @@ describe('ScheduledTransactionFormModalComponent', () => {
 
     submit();
 
+    // The modal now emits after the observable resolves; in the local fallback
+    // tests it resolves synchronously.
     const created = scheduledStore.scheduledTransactions()[0];
     expect(created?.frequency).toBe('WEEKLY');
     expect(created?.interval).toBe(1);
@@ -97,18 +113,20 @@ describe('ScheduledTransactionFormModalComponent', () => {
 
   it('preserves the frequency and interval when editing an existing schedule', async () => {
     const account = TestBed.inject(AccountsStore).accounts()[0];
-    const created = scheduledStore.createScheduledTransaction({
-      name: 'Alquiler',
-      estimatedAmount: 500,
-      type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
-      categoryId: 'services',
-      sourceAccountId: account.id,
-      frequency: 'MONTHLY',
-      interval: 2,
-      nextExecutionDate: '2030-01-01',
-      autoApply: false,
-      active: true,
-    });
+    const created = resolveValue(
+      scheduledStore.createScheduledTransaction({
+        name: 'Alquiler',
+        estimatedAmount: 500,
+        type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
+        categoryId: 'services',
+        sourceAccountId: account.id,
+        frequency: 'MONTHLY',
+        interval: 2,
+        nextExecutionDate: '2030-01-01',
+        autoApply: false,
+        active: true,
+      }),
+    );
     if (!created) throw new Error('schedule must be created');
 
     fixture.componentRef.setInput('schedule', created);
@@ -254,19 +272,21 @@ describe('ScheduledTransactionFormModalComponent', () => {
 
   it('preserves a stored end date when editing a schedule', async () => {
     const account = TestBed.inject(AccountsStore).accounts()[0];
-    const created = scheduledStore.createScheduledTransaction({
-      name: 'Alquiler',
-      estimatedAmount: 500,
-      type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
-      categoryId: 'services',
-      sourceAccountId: account.id,
-      frequency: 'WEEKLY',
-      interval: 1,
-      nextExecutionDate: '2030-01-01',
-      autoApply: false,
-      active: true,
-      endDate: '2031-05-05',
-    });
+    const created = resolveValue(
+      scheduledStore.createScheduledTransaction({
+        name: 'Alquiler',
+        estimatedAmount: 500,
+        type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
+        categoryId: 'services',
+        sourceAccountId: account.id,
+        frequency: 'WEEKLY',
+        interval: 1,
+        nextExecutionDate: '2030-01-01',
+        autoApply: false,
+        active: true,
+        endDate: '2031-05-05',
+      }),
+    );
     if (!created) throw new Error('schedule must be created');
 
     fixture.componentRef.setInput('schedule', created);

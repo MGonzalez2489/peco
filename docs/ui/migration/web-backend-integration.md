@@ -945,11 +945,11 @@ signals.
 
 ### Phase 4 — Schedules and periods
 
-- [ ] Wire schedule list/detail/create/edit/pause/resume/delete through
+- [x] done — Wire schedule list/detail/create/edit/pause/resume/delete through
       `ScheduledTransactionsApiService` into `ScheduledTransactionsStore`.
-- [ ] Feed the store's due projection from `GET /scheduled-transactions/due`.
-- [ ] Wire execute, cancel occurrence and apply-due through the store.
-- [ ] Feed `PeriodSnapshotsStore` from `/periods` reads and disable closed-period writes.
+- [x] done — Feed the store's due projection from `GET /scheduled-transactions/due`.
+- [x] done — Wire execute, cancel occurrence and apply-due through the store.
+- [x] done — Feed `PeriodSnapshotsStore` from `/periods` reads and disable closed-period writes.
 
 ### Phase 5 — Reports and preferences
 

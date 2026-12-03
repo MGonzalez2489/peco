@@ -1,4 +1,5 @@
 import {TestBed} from '@angular/core/testing';
+import {Observable} from 'rxjs';
 import {LOCAL_STORAGE_KEYS} from '../constants/local-storage-keys.constant';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '../constants/scheduled-transaction-type-map.constant';
 import {CreateScheduledTransactionDto} from '../dtos/create-scheduled-transaction.dto';
@@ -11,6 +12,19 @@ import {ScheduledTransactionTypeEnum} from '@peco/enums';
 import type {ScheduledTransactionTypeKey} from '../types/scheduled-transaction-type-key.type';
 
 const typeOf = (key: ScheduledTransactionTypeKey) => SCHEDULED_TRANSACTION_TYPE_MAP[key];
+
+/** Unwraps a synchronous (local fallback) observable into its first value. */
+const resolveValue = <T>(source: Observable<T>): T => {
+  let value: T | undefined;
+  let emitted = false;
+  source.subscribe((next) => {
+    value = next;
+    emitted = true;
+  });
+
+  if (!emitted) throw new Error('Observable did not emit a value');
+  return value as T;
+};
 
 describe('ScheduledTransactionsStore', () => {
   let store: InstanceType<typeof ScheduledTransactionsStore>;
@@ -62,7 +76,7 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('creates a schedule and persists it', () => {
-    const created = store.createScheduledTransaction(create());
+    const created = resolveValue(store.createScheduledTransaction(create()));
 
     expect(created).not.toBeNull();
     expect(store.scheduledTransactions().length).toBe(1);
@@ -71,12 +85,14 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('executes a schedule, creates a movement and advances the date', () => {
-    const created = store.createScheduledTransaction(create({nextExecutionDate: '2020-01-01'}));
+    const created = resolveValue(
+      store.createScheduledTransaction(create({nextExecutionDate: '2020-01-01'})),
+    );
     if (!created) throw new Error('schedule must be created');
 
     const before = accountsStore.accounts()[0].currentBalance;
 
-    expect(store.executeScheduledTransaction(created.id, 450)).toBe(true);
+    expect(resolveValue(store.executeScheduledTransaction(created.id, 450))).toBe(true);
 
     const updated = store.scheduleById(created.id);
     expect(updated?.completedOccurrences).toBe(1);
@@ -87,12 +103,14 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('blocks execution of future schedules without touching balances', () => {
-    const created = store.createScheduledTransaction(create({nextExecutionDate: '2030-01-01'}));
+    const created = resolveValue(
+      store.createScheduledTransaction(create({nextExecutionDate: '2030-01-01'})),
+    );
     if (!created) throw new Error('schedule must be created');
 
     const before = accountsStore.accounts()[0].currentBalance;
 
-    expect(store.executeScheduledTransaction(created.id)).toBe(false);
+    expect(resolveValue(store.executeScheduledTransaction(created.id))).toBe(false);
 
     expect(movementsStore.movements()).toEqual([]);
     expect(accountsStore.accounts()[0].currentBalance).toBe(before);
@@ -103,12 +121,14 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('deactivates the schedule once the occurrence limit is reached', () => {
-    const created = store.createScheduledTransaction(
-      create({totalOccurrences: 1, nextExecutionDate: '2020-01-01'}),
+    const created = resolveValue(
+      store.createScheduledTransaction(
+        create({totalOccurrences: 1, nextExecutionDate: '2020-01-01'}),
+      ),
     );
     if (!created) throw new Error('schedule must be created');
 
-    store.executeScheduledTransaction(created.id);
+    resolveValue(store.executeScheduledTransaction(created.id));
 
     const updated = store.scheduleById(created.id);
     expect(updated?.completedOccurrences).toBe(1);
@@ -118,12 +138,12 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('cancels an occurrence without touching account balances', () => {
-    const created = store.createScheduledTransaction(create());
+    const created = resolveValue(store.createScheduledTransaction(create()));
     if (!created) throw new Error('schedule must be created');
 
     const before = accountsStore.accounts()[0].currentBalance;
 
-    expect(store.cancelScheduledOccurrence(created.id)).toBe(true);
+    expect(resolveValue(store.cancelScheduledOccurrence(created.id))).toBe(true);
 
     expect(accountsStore.accounts()[0].currentBalance).toBe(before);
     expect(movementsStore.movements()[0]?.isCanceled).toBe(true);
@@ -131,19 +151,23 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('projects the available balance using the monthly net impact', () => {
-    store.createScheduledTransaction(
-      create({
-        type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
-        estimatedAmount: 1000,
-        frequency: 'MONTHLY',
-      }),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
+          estimatedAmount: 1000,
+          frequency: 'MONTHLY',
+        }),
+      ),
     );
-    store.createScheduledTransaction(
-      create({
-        type: typeOf(ScheduledTransactionTypeEnum.EXPENSE.toString()),
-        estimatedAmount: 200,
-        frequency: 'MONTHLY',
-      }),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          type: typeOf(ScheduledTransactionTypeEnum.EXPENSE.toString()),
+          estimatedAmount: 200,
+          frequency: 'MONTHLY',
+        }),
+      ),
     );
 
     expect(store.monthlyCommitmentsSummary().totalIncome).toBe(1000);
@@ -154,23 +178,29 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('splits the monthly equivalent when the interval is greater than one', () => {
-    store.createScheduledTransaction(
-      create({estimatedAmount: 200, frequency: 'MONTHLY', interval: 2}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({estimatedAmount: 200, frequency: 'MONTHLY', interval: 2}),
+      ),
     );
-    store.createScheduledTransaction(
-      create({estimatedAmount: 2400, frequency: 'YEARLY', interval: 2}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({estimatedAmount: 2400, frequency: 'YEARLY', interval: 2}),
+      ),
     );
 
     expect(store.monthlyCommitmentsSummary().totalExpenses).toBe(200);
   });
 
   it('advances the next execution date using the interval', () => {
-    const created = store.createScheduledTransaction(
-      create({frequency: 'MONTHLY', interval: 2, nextExecutionDate: '2026-01-15'}),
+    const created = resolveValue(
+      store.createScheduledTransaction(
+        create({frequency: 'MONTHLY', interval: 2, nextExecutionDate: '2026-01-15'}),
+      ),
     );
     if (!created) throw new Error('schedule must be created');
 
-    store.executeScheduledTransaction(created.id);
+    resolveValue(store.executeScheduledTransaction(created.id));
 
     expect(store.scheduleById(created.id)?.completedOccurrences).toBe(1);
     expect(store.scheduleById(created.id)?.nextExecutionDate).toBe('2026-03-15');
@@ -207,28 +237,32 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('toggles and deletes schedules', () => {
-    const created = store.createScheduledTransaction(create());
+    const created = resolveValue(store.createScheduledTransaction(create()));
     if (!created) throw new Error('schedule must be created');
 
-    store.toggleScheduleActiveStatus(created.id);
+    resolveValue(store.toggleScheduleActiveStatus(created.id));
     expect(store.scheduleById(created.id)?.active).toBe(false);
 
-    expect(store.deleteScheduledTransaction(created.id)).toBe(true);
+    expect(resolveValue(store.deleteScheduledTransaction(created.id))).toBe(true);
     expect(store.scheduledTransactions().length).toBe(0);
-    expect(store.deleteScheduledTransaction('missing')).toBe(false);
+    expect(resolveValue(store.deleteScheduledTransaction('missing'))).toBe(false);
   });
 
   it('counts the list with search and category filters but ignores the type chip', () => {
-    store.createScheduledTransaction(
-      create({name: 'Alquiler', categoryId: 'services', estimatedAmount: 500}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Alquiler', categoryId: 'services', estimatedAmount: 500}),
+      ),
     );
-    store.createScheduledTransaction(
-      create({
-        name: 'Nómina',
-        type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
-        categoryId: 'payroll',
-        estimatedAmount: 1000,
-      }),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          name: 'Nómina',
+          type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
+          categoryId: 'payroll',
+          estimatedAmount: 1000,
+        }),
+      ),
     );
 
     expect(store.totalFilteredCount()).toBe(2);
@@ -257,14 +291,16 @@ describe('ScheduledTransactionsStore', () => {
     const account = accountsStore.accounts()[0];
     const destination = accountsStore.accounts()[1] ?? account;
 
-    store.createScheduledTransaction(create({name: 'Alquiler'}));
-    store.createScheduledTransaction(
-      create({
-        name: 'Ahorro',
-        type: typeOf(ScheduledTransactionTypeEnum.TRANSFER.toString()),
-        categoryId: 'transfer',
-        destinationAccountId: destination.id,
-      }),
+    resolveValue(store.createScheduledTransaction(create({name: 'Alquiler'})));
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          name: 'Ahorro',
+          type: typeOf(ScheduledTransactionTypeEnum.TRANSFER.toString()),
+          categoryId: 'transfer',
+          destinationAccountId: destination.id,
+        }),
+      ),
     );
 
     store.setTypeFilter('TRANSFER');
@@ -278,24 +314,30 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('builds the income and expense category distributions separately', () => {
-    store.createScheduledTransaction(
-      create({
-        name: 'Nómina',
-        type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
-        categoryId: 'payroll',
-        estimatedAmount: 1000,
-      }),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          name: 'Nómina',
+          type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
+          categoryId: 'payroll',
+          estimatedAmount: 1000,
+        }),
+      ),
     );
-    store.createScheduledTransaction(
-      create({
-        name: 'Freelance',
-        type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
-        categoryId: 'payroll',
-        estimatedAmount: 500,
-      }),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({
+          name: 'Freelance',
+          type: typeOf(ScheduledTransactionTypeEnum.INCOME.toString()),
+          categoryId: 'payroll',
+          estimatedAmount: 500,
+        }),
+      ),
     );
-    store.createScheduledTransaction(
-      create({name: 'Supermercado', categoryId: 'services', estimatedAmount: 500}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Supermercado', categoryId: 'services', estimatedAmount: 500}),
+      ),
     );
 
     const income = store.incomeCategoryDistributionSummary();
@@ -312,20 +354,26 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('auto-applies only active due schedules with autoApply enabled', () => {
-    const dueAuto = store.createScheduledTransaction(
-      create({name: 'Internet', nextExecutionDate: '2020-01-01', autoApply: true}),
+    const dueAuto = resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Internet', nextExecutionDate: '2020-01-01', autoApply: true}),
+      ),
     );
-    store.createScheduledTransaction(
-      create({name: 'Seguro', nextExecutionDate: '2030-01-01', autoApply: true}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Seguro', nextExecutionDate: '2030-01-01', autoApply: true}),
+      ),
     );
-    store.createScheduledTransaction(
-      create({name: 'Alquiler manual', nextExecutionDate: '2020-01-01', autoApply: false}),
+    resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Alquiler manual', nextExecutionDate: '2020-01-01', autoApply: false}),
+      ),
     );
     if (!dueAuto) throw new Error('schedule must be created');
 
     const before = accountsStore.accounts()[0].currentBalance;
 
-    const executedIds = store.autoApplyDueSchedules();
+    const executedIds = resolveValue(store.autoApplyDueSchedules());
 
     expect(executedIds).toEqual([dueAuto.id]);
     expect(movementsStore.movements().length).toBe(1);
@@ -336,33 +384,37 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('skips paused schedules even when they are due with autoApply', () => {
-    const paused = store.createScheduledTransaction(
-      create({nextExecutionDate: '2020-01-01', autoApply: true}),
+    const paused = resolveValue(
+      store.createScheduledTransaction(create({nextExecutionDate: '2020-01-01', autoApply: true})),
     );
     if (!paused) throw new Error('schedule must be created');
 
-    store.toggleScheduleActiveStatus(paused.id);
+    resolveValue(store.toggleScheduleActiveStatus(paused.id));
 
-    expect(store.autoApplyDueSchedules()).toEqual([]);
+    expect(resolveValue(store.autoApplyDueSchedules())).toEqual([]);
     expect(movementsStore.movements()).toEqual([]);
     expect(store.scheduleById(paused.id)?.completedOccurrences).toBe(0);
   });
 
   it('applies every due auto-apply schedule and deactivates those reaching the occurrence limit', () => {
-    const singleUse = store.createScheduledTransaction(
-      create({
-        name: 'Cuota única',
-        totalOccurrences: 1,
-        nextExecutionDate: '2020-01-01',
-        autoApply: true,
-      }),
+    const singleUse = resolveValue(
+      store.createScheduledTransaction(
+        create({
+          name: 'Cuota única',
+          totalOccurrences: 1,
+          nextExecutionDate: '2020-01-01',
+          autoApply: true,
+        }),
+      ),
     );
-    const recurring = store.createScheduledTransaction(
-      create({name: 'Internet', nextExecutionDate: '2020-01-15', autoApply: true}),
+    const recurring = resolveValue(
+      store.createScheduledTransaction(
+        create({name: 'Internet', nextExecutionDate: '2020-01-15', autoApply: true}),
+      ),
     );
     if (!singleUse || !recurring) throw new Error('schedules must be created');
 
-    const executedIds = store.autoApplyDueSchedules();
+    const executedIds = resolveValue(store.autoApplyDueSchedules());
 
     expect(executedIds).toHaveLength(2);
     expect(executedIds).toContain(singleUse.id);
@@ -374,18 +426,20 @@ describe('ScheduledTransactionsStore', () => {
   });
 
   it('does not re-apply an occurrence after the schedule has advanced in the same session', () => {
-    const created = store.createScheduledTransaction(
-      create({nextExecutionDate: todayIsoDate(), autoApply: true}),
+    const created = resolveValue(
+      store.createScheduledTransaction(
+        create({nextExecutionDate: todayIsoDate(), autoApply: true}),
+      ),
     );
     if (!created) throw new Error('schedule must be created');
 
-    expect(store.autoApplyDueSchedules()).toEqual([created.id]);
+    expect(resolveValue(store.autoApplyDueSchedules())).toEqual([created.id]);
     expect(movementsStore.movements().length).toBe(1);
     expect(store.scheduleById(created.id)?.completedOccurrences).toBe(1);
 
     // The schedule advanced to the next period, so a second run in the same
     // session must not register the movement again.
-    expect(store.autoApplyDueSchedules()).toEqual([]);
+    expect(resolveValue(store.autoApplyDueSchedules())).toEqual([]);
     expect(movementsStore.movements().length).toBe(1);
     expect(store.scheduleById(created.id)?.completedOccurrences).toBe(1);
   });

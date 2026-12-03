@@ -8,15 +8,13 @@ import {
   withMethods,
   withState,
 } from '@ngrx/signals';
-import {Account} from '../models/account.model';
-import {Movement} from '../models/movement.model';
+import type {ListPeriodsQuery} from '@peco/contracts';
+import {Observable, catchError, map, of, tap} from 'rxjs';
+import {PeriodsApiService} from '../api/periods-api.service';
 import {PeriodSnapshot} from '../models/period-snapshot.model';
 import {PeriodSnapshotsStorageService} from '../services/period-snapshots-storage.service';
-import {buildPeriodSnapshot} from '../utils/build-period-snapshot.util';
-import {shiftPeriod} from '../utils/shift-period.util';
-import {toPeriod} from '../utils/to-period.util';
-import {AccountsStore} from './accounts.store';
-import {MovementsStore} from './movements.store';
+import {mapPeriodSnapshotResponse} from '../utils/map-period-snapshot-response.util';
+import {AuthTokenStore} from './auth-token.store';
 
 interface PeriodSnapshotsState {
   snapshots: PeriodSnapshot[];
@@ -26,28 +24,6 @@ interface PeriodSnapshotsState {
 const INITIAL_STATE: PeriodSnapshotsState = {
   snapshots: [],
   isLoading: false,
-};
-
-/** Earliest month with activity across every account and settled movement. */
-const resolveEarliestPeriod = (
-  accounts: readonly Account[],
-  movements: readonly Movement[],
-): string => {
-  const accountIds = new Set(accounts.map((account) => account.id));
-  const accountPeriods = accounts.map((account) => toPeriod(account.createdAt));
-  const movementPeriods = movements
-    .filter((movement) => !movement.isCanceled)
-    .filter(
-      (movement) =>
-        accountIds.has(movement.accountId) ||
-        (movement.targetAccountId !== undefined && accountIds.has(movement.targetAccountId)),
-    )
-    .map((movement) => toPeriod(movement.date));
-  const periods = [...accountPeriods, ...movementPeriods].filter((period) => period !== '');
-
-  if (periods.length === 0) return '';
-
-  return periods.reduce((earliest, period) => (period < earliest ? period : earliest));
 };
 
 export const PeriodSnapshotsStore = signalStore(
@@ -80,80 +56,64 @@ export const PeriodSnapshotsStore = signalStore(
     closedPeriodCount: computed(() => new Set(snapshots().map((snapshot) => snapshot.period)).size),
   })),
   withMethods((store) => {
+    const api = inject(PeriodsApiService);
     const storage = inject(PeriodSnapshotsStorageService);
-    const accountsStore = inject(AccountsStore);
-    const movementsStore = inject(MovementsStore);
+    const authTokenStore = inject(AuthTokenStore);
 
-    const commit = (snapshots: PeriodSnapshot[]): void => {
-      patchState(store, {snapshots});
-      storage.saveAll(snapshots);
+    const commitLocal = (snapshots: PeriodSnapshot[]): void => {
+      patchState(store, {snapshots, isLoading: false});
+    };
+
+    const upsertRemote = (snapshot: PeriodSnapshot): void => {
+      patchState(store, {
+        snapshots: [
+          ...store.snapshots().filter((entry) => entry.period !== snapshot.period),
+          snapshot,
+        ],
+        isLoading: false,
+      });
     };
 
     return {
-      loadSnapshots(): void {
-        patchState(store, {isLoading: true});
-
-        try {
-          patchState(store, {snapshots: storage.getAll(), isLoading: false});
-        } catch {
-          patchState(store, {snapshots: [], isLoading: false});
-        }
-      },
       /**
-       * Closes every month between the earliest activity and the previous
-       * month. Existing wrappers are never recomputed, so closed periods stay
-       * immutable. Returns the number of generated wrappers.
+       * Loads the frozen period summaries. Authenticated sessions read the
+       * server window; unauthenticated sessions keep the local fallback.
        */
-      verifyAndClosePreviousPeriods(now: Date = new Date()): number {
-        const currentPeriod = toPeriod(now);
-        if (!currentPeriod) return 0;
-
-        const lastClosedPeriod = shiftPeriod(currentPeriod, -1);
-        if (!lastClosedPeriod) return 0;
-
-        const accounts = accountsStore.accounts();
-        const movements = movementsStore.movements();
-        const earliestPeriod = resolveEarliestPeriod(accounts, movements);
-        if (!earliestPeriod || earliestPeriod > lastClosedPeriod) return 0;
-
-        const closed = new Map(
-          store.snapshots().map((snapshot) => [snapshot.period, snapshot] as const),
-        );
-        const created: PeriodSnapshot[] = [];
-
-        for (
-          let period = earliestPeriod;
-          period !== '' && period <= lastClosedPeriod;
-          period = shiftPeriod(period, 1)
-        ) {
-          if (closed.has(period)) continue;
-
-          const snapshot = buildPeriodSnapshot({
-            accounts,
-            movements,
-            period,
-            previousSnapshot: closed.get(shiftPeriod(period, -1)) ?? null,
-            now,
-          });
-          closed.set(period, snapshot);
-          created.push(snapshot);
+      loadSnapshots(query: ListPeriodsQuery = {}): void {
+        if (!authTokenStore.isAuthenticated()) {
+          try {
+            commitLocal(storage.getAll());
+          } catch {
+            commitLocal([]);
+          }
+          return;
         }
 
-        if (created.length === 0) return 0;
+        patchState(store, {isLoading: true});
+        api.list(query).subscribe({
+          next: (summaries) =>
+            commitLocal(summaries.map((summary) => mapPeriodSnapshotResponse(summary))),
+          error: () => patchState(store, {isLoading: false}),
+        });
+      },
+      /** Loads a single period with its full account breakdown. */
+      loadSnapshot(period: string): Observable<PeriodSnapshot | null> {
+        if (!authTokenStore.isAuthenticated()) return of(store.snapshotFor()(period));
 
-        commit([...store.snapshots(), ...created]);
-
-        return created.length;
+        return api.getByPeriod(period).pipe(
+          map((response) => mapPeriodSnapshotResponse(response)),
+          tap((snapshot) => upsertRemote(snapshot)),
+          catchError(() => of(null)),
+        );
       },
       reset(): void {
-        patchState(store, {snapshots: [], isLoading: false});
+        patchState(store, INITIAL_STATE);
       },
     };
   }),
   withHooks({
     onInit(store) {
       store.loadSnapshots();
-      store.verifyAndClosePreviousPeriods();
     },
   }),
   withDevtools('PeriodSnapshotsStore'),

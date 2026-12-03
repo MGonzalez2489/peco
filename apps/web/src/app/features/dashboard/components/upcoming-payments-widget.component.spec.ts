@@ -1,5 +1,6 @@
 import {TestBed} from '@angular/core/testing';
 import {provideRouter} from '@angular/router';
+import {Observable} from 'rxjs';
 import {SCHEDULED_TRANSACTION_TYPE_MAP} from '@core/constants';
 import {CreateScheduledTransactionDto} from '@core/dtos/create-scheduled-transaction.dto';
 import {provideAppIcons} from '@core/icons/app-icons.provider';
@@ -18,6 +19,19 @@ import {ScheduledTransactionTypeEnum} from '@peco/enums';
 
 const MAX_ITEMS = 5;
 
+/** Unwraps a synchronous (local fallback) observable into its first value. */
+const resolveValue = <T>(source: Observable<T>): T => {
+  let value: T | undefined;
+  let emitted = false;
+  source.subscribe((next) => {
+    value = next;
+    emitted = true;
+  });
+
+  if (!emitted) throw new Error('Observable did not emit a value');
+  return value as T;
+};
+
 describe('UpcomingPaymentsWidgetComponent', () => {
   let scheduledStore: InstanceType<typeof ScheduledTransactionsStore>;
   let accountsStore: InstanceType<typeof AccountsStore>;
@@ -31,19 +45,21 @@ describe('UpcomingPaymentsWidgetComponent', () => {
   };
 
   const create = (overrides: Partial<CreateScheduledTransactionDto>): void => {
-    scheduledStore.createScheduledTransaction({
-      name: 'Pago',
-      estimatedAmount: 100,
-      type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
-      categoryId: 'services',
-      sourceAccountId: accountsStore.accounts()[0].id,
-      frequency: 'MONTHLY',
-      interval: 1,
-      nextExecutionDate: isoFromToday(1),
-      autoApply: false,
-      active: true,
-      ...overrides,
-    });
+    resolveValue(
+      scheduledStore.createScheduledTransaction({
+        name: 'Pago',
+        estimatedAmount: 100,
+        type: SCHEDULED_TRANSACTION_TYPE_MAP[ScheduledTransactionTypeEnum.EXPENSE.toString()],
+        categoryId: 'services',
+        sourceAccountId: accountsStore.accounts()[0].id,
+        frequency: 'MONTHLY',
+        interval: 1,
+        nextExecutionDate: isoFromToday(1),
+        autoApply: false,
+        active: true,
+        ...overrides,
+      }),
+    );
   };
 
   beforeEach(() => {

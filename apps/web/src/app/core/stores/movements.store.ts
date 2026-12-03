@@ -359,6 +359,16 @@ export const MovementsStore = signalStore(
         );
       },
 
+      /**
+       * Commits a movement that was already persisted by the server (for
+       * example one produced by executing a scheduled occurrence). Balances are
+       * applied separately by the caller with `applyBalanceUpdates`.
+       */
+      commitServerMovement(movement: Movement): void {
+        upsertMovement(movement);
+        patchState(store, setLoaded());
+      },
+
       // ── Transitional local ops for stores not yet migrated (Phase 4) ──
       registerMovement(dto: CreateMovementDTO): Movement | null {
         try {

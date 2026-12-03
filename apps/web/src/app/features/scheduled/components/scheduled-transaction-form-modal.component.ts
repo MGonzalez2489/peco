@@ -329,16 +329,20 @@ export class ScheduledTransactionFormModalComponent {
     const existing = this.schedule();
 
     if (existing) {
-      this.scheduledStore.updateScheduledTransaction({
-        ...existing,
-        ...base,
-        completedOccurrences: existing.completedOccurrences,
-      });
+      this.scheduledStore
+        .updateScheduledTransaction({
+          ...existing,
+          ...base,
+          completedOccurrences: existing.completedOccurrences,
+        })
+        .subscribe((saved) => {
+          if (saved) this.closed.emit();
+        });
     } else {
-      this.scheduledStore.createScheduledTransaction(base);
+      this.scheduledStore.createScheduledTransaction(base).subscribe((saved) => {
+        if (saved) this.closed.emit();
+      });
     }
-
-    this.closed.emit();
   }
 
   errorFor(field: keyof typeof this.form.controls): string | null {
