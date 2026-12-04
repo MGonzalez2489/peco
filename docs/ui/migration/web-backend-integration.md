@@ -694,18 +694,19 @@ from mutation paths:
 
 The highest-impact current files are:
 
-| Area            | Files                                                                                                                                                                                                                                                                                                 |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bootstrap       | `apps/web/src/app/app.config.ts`, `apps/web/src/app/app.component.ts`, `apps/web/src/app/app.routes.ts`                                                                                                                                                                                               |
-| Accounts        | `core/stores/accounts.store.ts`, `core/services/accounts-storage.service.ts`, `features/accounts/accounts.component.ts`, `features/accounts/detail/account-detail.component.ts`, `features/accounts/components/account-form-modal.component.ts`                                                       |
-| Movements       | `core/stores/movements.store.ts`, `core/services/movements-storage.service.ts`, `features/movements/movements.component.ts`, `features/movements/components/movement-form-modal.component.ts`, `shared/components/movement-list/movement-list.component.ts`                                           |
-| Categories      | `core/stores/catalog.store.ts`, `core/services/catalog-storage.service.ts`, `features/settings/components/categories-settings/categories-settings.component.ts`                                                                                                                                       |
-| Schedules       | `core/stores/scheduled-transactions.store.ts`, `core/services/scheduled-transactions-storage.service.ts`, `features/scheduled/scheduled-transactions.component.ts`, `features/scheduled/components/scheduled-transaction-form-modal.component.ts`                                                     |
-| Periods         | `core/stores/period-snapshots.store.ts`, `core/stores/global-period.store.ts`, `core/services/period-snapshots-storage.service.ts`, `shared/components/global-period-selector/global-period-selector.component.ts`, `features/dashboard/dashboard.component.ts`                                       |
-| Preferences     | `core/stores/user-preferences.store.ts`, `core/services/user-preferences-storage.service.ts`, `core/models/user-preferences.model.ts`, `features/settings/components/user-preferences-settings/user-preferences-settings.component.ts`                                                                |
-| Data lifecycle  | `core/services/data-backup.service.ts`, `core/models/backup-data.model.ts`, `features/settings/components/data-settings/data-settings.component.ts`                                                                                                                                                   |
-| Types/constants | `core/types/account-type.type.ts`, `core/types/movement-type.type.ts`, `core/types/category-apply-type.type.ts`, `core/types/recurrence-frequency.type.ts`, `core/constants/seed-accounts.constant.ts`, `core/constants/seed-categories.constant.ts`, `core/constants/local-storage-keys.constant.ts` |
-| Money boundary  | `core/utils/to-cents.util.ts`, `core/utils/from-cents.util.ts`, `core/utils/format-cents-to-currency.util.ts`, `shared/directives/currency-input.directive.ts`                                                                                                                                        |
+| Area            | Files                                                                                                                                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bootstrap       | `apps/web/src/app/app.config.ts`, `apps/web/src/app/app.component.ts`, `apps/web/src/app/app.routes.ts`                                                                                                                                                                                                                                     |
+| Accounts        | `core/stores/accounts.store.ts`, `core/services/accounts-storage.service.ts`, `features/accounts/accounts.component.ts`, `features/accounts/detail/account-detail.component.ts`, `features/accounts/components/account-form-modal.component.ts`                                                                                             |
+| Movements       | `core/stores/movements.store.ts`, `core/services/movements-storage.service.ts`, `features/movements/movements.component.ts`, `features/movements/components/movement-form-modal.component.ts`, `shared/components/movement-list/movement-list.component.ts`                                                                                 |
+| Categories      | `core/stores/catalog.store.ts`, `core/services/catalog-storage.service.ts`, `features/settings/components/categories-settings/categories-settings.component.ts`                                                                                                                                                                             |
+| Schedules       | `core/stores/scheduled-transactions.store.ts`, `core/services/scheduled-transactions-storage.service.ts`, `features/scheduled/scheduled-transactions.component.ts`, `features/scheduled/components/scheduled-transaction-form-modal.component.ts`                                                                                           |
+| Periods         | `core/stores/period-snapshots.store.ts`, `core/stores/global-period.store.ts`, `core/services/period-snapshots-storage.service.ts`, `shared/components/global-period-selector/global-period-selector.component.ts`, `features/dashboard/dashboard.component.ts`                                                                             |
+| Reports         | `core/stores/reports.store.ts`, `core/api/reports-api.service.ts`, `core/utils/map-movement-progression-points.util.ts`, `core/utils/map-account-progression-points.util.ts`, `features/dashboard/dashboard.component.ts`, `features/accounts/detail/account-detail.component.ts`, `features/scheduled/scheduled-transactions.component.ts` |
+| Preferences     | `core/stores/user-preferences.store.ts`, `core/api/preferences-api.service.ts`, `core/models/user-preferences.model.ts`, `features/settings/components/user-preferences-settings/user-preferences-settings.component.ts`                                                                                                                    |
+| Data lifecycle  | `core/services/data-backup.service.ts`, `core/models/backup-data.model.ts`, `features/settings/components/data-settings/data-settings.component.ts`                                                                                                                                                                                         |
+| Types/constants | `core/types/account-type.type.ts`, `core/types/movement-type.type.ts`, `core/types/category-apply-type.type.ts`, `core/types/recurrence-frequency.type.ts`, `core/constants/seed-accounts.constant.ts`, `core/constants/seed-categories.constant.ts`, `core/constants/local-storage-keys.constant.ts`                                       |
+| Money boundary  | `core/utils/to-cents.util.ts`, `core/utils/from-cents.util.ts`, `core/utils/format-cents-to-currency.util.ts`, `shared/directives/currency-input.directive.ts`                                                                                                                                                                              |
 
 Only presentation constants such as palettes, labels and icon metadata may stay
 local. Domain unions must be replaced by types derived from `@peco/enums`.
@@ -953,12 +954,19 @@ signals.
 
 ### Phase 5 — Reports and preferences
 
-- [ ] Feed dashboard and chart state from `/reports/*` calls through their
-      existing stores/selectors, without bypassing them from components.
-- [ ] Send period/range query parameters from `GlobalPeriodStore`.
-- [ ] Finish `UserPreferencesStore` binding to `/preferences` through
-      `PreferencesApiService`, including `movements.hideReversal`.
-- [ ] Remove preference storage from `localStorage`.
+- [x] done — Feed dashboard and chart state from `/reports/*` calls through
+      `ReportsStore` (dashboard totals, movement/account progression and
+      scheduled commitments) without bypassing it from components.
+- [x] done — Send period/range query parameters from `GlobalPeriodStore`; every
+      report loader receives `selectedPeriodKey` and forwards `period` to the
+      `/reports/*` query.
+- [x] done — Finish `UserPreferencesStore` binding to `/preferences` through
+      `PreferencesApiService`, including `movements.hideReversal`; the store
+      hydrates on sign-in, PATCHes each change and resets to defaults on
+      sign-out.
+- [x] done — Remove preference storage from `localStorage`: the
+      `UserPreferencesStorageService` and its spec are deleted and preferences
+      live only on the server (authenticated) or in memory (signed out).
 
 ### Phase 6 — Cleanup and verification
 

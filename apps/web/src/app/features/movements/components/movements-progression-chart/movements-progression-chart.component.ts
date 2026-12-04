@@ -36,6 +36,7 @@ interface Period {
 })
 export class MovementsProgressionChartComponent {
   readonly movements = input.required<Movement[]>();
+  readonly points = input<ProgressionPoint[] | null>(null);
   readonly period = input<Period>({
     month: new Date().getMonth() + 1,
     year: new Date().getFullYear(),
@@ -44,6 +45,9 @@ export class MovementsProgressionChartComponent {
   private readonly themeService = inject(ThemeService);
 
   protected readonly progression = computed<ProgressionPoint[]>(() => {
+    const reportPoints = this.points();
+    if (reportPoints) return reportPoints;
+
     const {month, year} = this.period();
     return calculateMovementProgression(this.movements(), year, month);
   });

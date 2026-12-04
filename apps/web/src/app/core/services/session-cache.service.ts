@@ -5,6 +5,7 @@ import {CatalogStore} from '../stores/catalog.store';
 import {GlobalPeriodStore} from '../stores/global-period.store';
 import {MovementsStore} from '../stores/movements.store';
 import {PeriodSnapshotsStore} from '../stores/period-snapshots.store';
+import {ReportsStore} from '../stores/reports.store';
 import {ScheduledTransactionsStore} from '../stores/scheduled-transactions.store';
 import {UserPreferencesStore} from '../stores/user-preferences.store';
 import {SessionStateService} from './session-state.service';
@@ -23,6 +24,7 @@ export class SessionCacheService {
   private readonly movementsStore = inject(MovementsStore);
   private readonly scheduledStore = inject(ScheduledTransactionsStore);
   private readonly snapshotsStore = inject(PeriodSnapshotsStore);
+  private readonly reportsStore = inject(ReportsStore);
   private readonly globalPeriodStore = inject(GlobalPeriodStore);
   // Instantiated here so its session subscription is live before the first login.
   private readonly preferencesStore = inject(UserPreferencesStore);
@@ -40,6 +42,7 @@ export class SessionCacheService {
     this.movementsStore.reset();
     this.scheduledStore.reset();
     this.snapshotsStore.reset();
+    this.reportsStore.reset();
     this.globalPeriodStore.resetToCurrentPeriod();
   }
 

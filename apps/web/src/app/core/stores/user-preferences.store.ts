@@ -1,4 +1,4 @@
-import {DestroyRef, Injector, computed, inject} from '@angular/core';
+import {DestroyRef, computed, inject} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {withDevtools} from '@angular-architects/ngrx-toolkit';
 import {
@@ -17,7 +17,6 @@ import {AccountPreferences} from '../models/account-preferences.model';
 import {MovementPreferences} from '../models/movement-preferences.model';
 import {UserPreferences} from '../models/user-preferences.model';
 import {SessionStateService} from '../services/session-state.service';
-import {UserPreferencesStorageService} from '../services/user-preferences-storage.service';
 import {AppTheme} from '../types/app-theme.type';
 import {AuthTokenStore} from './auth-token.store';
 
@@ -49,6 +48,10 @@ const fromApi = (response: PreferencesResponse): UserPreferences => ({
   movements: {hideReversal: response.movements.hideReversal},
 });
 
+/**
+ * Server-backed preferences for authenticated sessions. Signed-out sessions
+ * keep the defaults in memory so no preference is ever persisted on device.
+ */
 export const UserPreferencesStore = signalStore(
   {providedIn: 'root'},
   withState(INITIAL_STATE),
@@ -62,63 +65,52 @@ export const UserPreferencesStore = signalStore(
     hideReversal: computed(() => preferences().movements.hideReversal),
   })),
   withMethods((store) => {
-    const storage = inject(UserPreferencesStorageService);
+    const api = inject(PreferencesApiService);
     const tokens = inject(AuthTokenStore);
     const events = inject(SessionStateService);
-    const injector = inject(Injector);
+    const destroyRef = inject(DestroyRef);
 
-    const loadFromStorage = (): void => {
-      const preferences = storage.load();
-      patchState(store, {preferences, isLoading: false});
+    const applyPreferences = (preferences: UserPreferences): void => {
+      patchState(store, {preferences});
       applyThemeToDocument(preferences.theme);
     };
 
-    const hydrateFromApi = (): void => {
+    const resetToDefaults = (): void => {
+      patchState(store, {isLoading: false});
+      applyPreferences(DEFAULT_USER_PREFERENCES);
+    };
+
+    const loadPreferences = (): void => {
       if (!tokens.isAuthenticated()) {
-        loadFromStorage();
+        resetToDefaults();
         return;
       }
 
       patchState(store, {isLoading: true});
-      injector
-        .get(PreferencesApiService)
-        .get()
-        .subscribe({
-          next: (response) => {
-            const preferences = fromApi(response);
-            patchState(store, {preferences, isLoading: false});
-            applyThemeToDocument(preferences.theme);
-          },
-          error: () => patchState(store, {isLoading: false}),
-        });
+      api.get().subscribe({
+        next: (response) => {
+          patchState(store, {isLoading: false});
+          applyPreferences(fromApi(response));
+        },
+        error: () => patchState(store, {isLoading: false}),
+      });
     };
 
     const watchSession = (): void => {
-      const destroyRef = injector.get(DestroyRef);
-      events.signedIn$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => hydrateFromApi());
-      events.signedOut$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => loadFromStorage());
+      events.signedIn$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => loadPreferences());
+      events.signedOut$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => resetToDefaults());
     };
 
     const commit = (changes: Partial<UserPreferences>): void => {
-      if (tokens.isAuthenticated()) {
-        const body: UpdatePreferencesRequest = changes;
-        injector
-          .get(PreferencesApiService)
-          .update(body)
-          .subscribe({
-            next: (response) => {
-              const preferences = fromApi(response);
-              patchState(store, {preferences});
-              applyThemeToDocument(preferences.theme);
-            },
-            error: () => undefined,
-          });
-        return;
-      }
+      applyPreferences({...store.preferences(), ...changes});
 
-      const preferences: UserPreferences = {...store.preferences(), ...changes};
-      patchState(store, {preferences});
-      storage.save(preferences);
+      if (!tokens.isAuthenticated()) return;
+
+      const body: UpdatePreferencesRequest = changes;
+      api.update(body).subscribe({
+        next: (response) => applyPreferences(fromApi(response)),
+        error: () => undefined,
+      });
     };
 
     const updateAccountPreferences = (partial: Partial<AccountPreferences>): void => {
@@ -132,8 +124,7 @@ export const UserPreferencesStore = signalStore(
     };
 
     return {
-      loadPreferences: loadFromStorage,
-      hydrateFromApi,
+      loadPreferences,
       watchSession,
       setTheme(theme: AppTheme): void {
         commit({theme});
@@ -144,7 +135,6 @@ export const UserPreferencesStore = signalStore(
       },
       updatePreferences(changes: Partial<UserPreferences>): void {
         commit(changes);
-        applyThemeToDocument(store.theme());
       },
       updateAccountPreferences,
       toggleHideBalance(): void {
@@ -158,11 +148,7 @@ export const UserPreferencesStore = signalStore(
   }),
   withHooks({
     onInit(store) {
-      if (inject(AuthTokenStore).isAuthenticated()) {
-        store.hydrateFromApi();
-      } else {
-        store.loadPreferences();
-      }
+      store.loadPreferences();
       store.watchSession();
 
       window.matchMedia(SYSTEM_DARK_MEDIA_QUERY).addEventListener('change', () => {

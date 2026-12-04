@@ -1,10 +1,11 @@
-import {ChangeDetectionStrategy, Component, computed, inject, signal} from '@angular/core';
+import {ChangeDetectionStrategy, Component, computed, effect, inject, signal} from '@angular/core';
 import {RouterLink} from '@angular/router';
 import {Account, Movement} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {MovementsStore} from '@core/stores/movements.store';
 import {PeriodSnapshotsStore} from '@core/stores/period-snapshots.store';
+import {ReportsStore} from '@core/stores/reports.store';
 import {UserPreferencesStore} from '@core/stores/user-preferences.store';
 import {
   calculateMovementTotals,
@@ -44,6 +45,7 @@ export class DashboardComponent {
   private readonly userPreferencesStore = inject(UserPreferencesStore);
   private readonly globalPeriodStore = inject(GlobalPeriodStore);
   private readonly snapshotsStore = inject(PeriodSnapshotsStore);
+  private readonly reportsStore = inject(ReportsStore);
 
   readonly selectedPeriodKey = this.globalPeriodStore.selectedPeriodKey;
   readonly formattedPeriodLabel = this.globalPeriodStore.formattedPeriodLabel;
@@ -56,6 +58,12 @@ export class DashboardComponent {
     this.snapshotsStore.snapshotFor()(this.selectedPeriodKey()),
   );
 
+  /** Server dashboard report for the active period, when it has already loaded. */
+  private readonly activeReport = computed(() => {
+    const report = this.reportsStore.dashboard();
+    return report?.period === this.selectedPeriodKey() ? report : null;
+  });
+
   readonly periodMovements = computed(() =>
     this.movementsStore
       .visibleMovements()
@@ -64,25 +72,33 @@ export class DashboardComponent {
 
   readonly periodTotals = computed(() => calculateMovementTotals(this.periodMovements()));
 
-  readonly periodInflows = computed(() =>
-    this.isPastPeriod() && this.activeSnapshot()
-      ? (this.activeSnapshot()?.totalInflows ?? 0)
-      : this.periodTotals().totalIncome,
+  readonly periodInflows = computed(
+    () =>
+      this.activeReport()?.totals.totalIncome ??
+      (this.isPastPeriod() && this.activeSnapshot()
+        ? (this.activeSnapshot()?.totalInflows ?? 0)
+        : this.periodTotals().totalIncome),
   );
 
-  readonly periodOutflows = computed(() =>
-    this.isPastPeriod() && this.activeSnapshot()
-      ? (this.activeSnapshot()?.totalOutflows ?? 0)
-      : this.periodTotals().totalExpenses,
+  readonly periodOutflows = computed(
+    () =>
+      this.activeReport()?.totals.totalExpenses ??
+      (this.isPastPeriod() && this.activeSnapshot()
+        ? (this.activeSnapshot()?.totalOutflows ?? 0)
+        : this.periodTotals().totalExpenses),
   );
 
-  readonly periodTransactionsCount = computed(() =>
-    this.isPastPeriod() && this.activeSnapshot()
-      ? (this.activeSnapshot()?.totalTransactionsCount ?? 0)
-      : this.periodMovements().length,
+  readonly periodTransactionsCount = computed(
+    () =>
+      this.activeReport()?.totals.transactionCount ??
+      (this.isPastPeriod() && this.activeSnapshot()
+        ? (this.activeSnapshot()?.totalTransactionsCount ?? 0)
+        : this.periodMovements().length),
   );
 
-  readonly periodNetBalance = computed(() => this.periodInflows() - this.periodOutflows());
+  readonly periodNetBalance = computed(
+    () => this.activeReport()?.totals.netBalance ?? this.periodInflows() - this.periodOutflows(),
+  );
 
   readonly periodTotalsSubtext = computed(() => {
     const format = (value: number): string =>
@@ -91,10 +107,12 @@ export class DashboardComponent {
     return `Ingresos ${format(this.periodInflows())} · Egresos ${format(this.periodOutflows())}`;
   });
 
-  readonly availableAmount = computed(() =>
-    this.isPastPeriod() && this.activeSnapshot()
-      ? (this.activeSnapshot()?.globalFinalBalance ?? 0)
-      : this.accountsStore.availableBalance(),
+  readonly availableAmount = computed(
+    () =>
+      this.activeReport()?.balances.availableBalance ??
+      (this.isPastPeriod() && this.activeSnapshot()
+        ? (this.activeSnapshot()?.globalFinalBalance ?? 0)
+        : this.accountsStore.availableBalance()),
   );
 
   readonly availableSubtext = computed(() => {
@@ -133,6 +151,10 @@ export class DashboardComponent {
       ? `Meta ${format(account.targetGoal)}`
       : 'Sin meta asignada';
   };
+
+  constructor() {
+    effect(() => this.reportsStore.loadDashboard(this.selectedPeriodKey()));
+  }
 
   openMovementDetail(movement: Movement): void {
     this.selectedMovement.set(movement);

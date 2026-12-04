@@ -1,8 +1,14 @@
 import {ChangeDetectionStrategy, Component, computed, effect, inject, signal} from '@angular/core';
-import {DistributionChartItem, Movement, ScheduledTransaction} from '@core/models';
+import {
+  DistributionChartItem,
+  MonthlyCommitmentsSummary,
+  Movement,
+  ScheduledTransaction,
+} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {MovementsStore} from '@core/stores/movements.store';
+import {ReportsStore} from '@core/stores/reports.store';
 import {ScheduledTransactionsStore} from '@core/stores/scheduled-transactions.store';
 import {MovementFilterType} from '@core/types';
 import {toPeriod, toSoftCategoryColor} from '@core/utils';
@@ -19,6 +25,8 @@ type DistributionType =
   | StringEnumValue<typeof ScheduledTransactionTypeEnum.EXPENSE>
   | StringEnumValue<typeof ScheduledTransactionTypeEnum.INCOME>;
 type MobileSection = 'summary' | 'transactions';
+
+const FALLBACK_CATEGORY_COLOR = '#94a3b8';
 
 @Component({
   selector: 'app-scheduled-transactions',
@@ -40,15 +48,36 @@ export class ScheduledTransactionsComponent {
   readonly accountsStore = inject(AccountsStore);
   private readonly movementsStore = inject(MovementsStore);
   private readonly globalPeriodStore = inject(GlobalPeriodStore);
+  private readonly reportsStore = inject(ReportsStore);
 
   readonly selectedPeriodKey = this.globalPeriodStore.selectedPeriodKey;
   readonly formattedPeriodLabel = this.globalPeriodStore.formattedPeriodLabel;
   readonly formattedPeriodLabelCompact = this.globalPeriodStore.formattedPeriodLabelCompact;
   readonly isPastPeriod = this.globalPeriodStore.isPastPeriod;
 
-  readonly summary = this.scheduledStore.monthlyCommitmentsSummary;
-  readonly projectedBalance = this.scheduledStore.netImpact;
-  readonly commitmentPercentage = this.scheduledStore.incomeCommitmentPercentage;
+  /** Server commitments for the active period, when they have already loaded. */
+  private readonly reportCommitments = computed(() => {
+    const commitments = this.reportsStore.scheduledCommitments();
+    return commitments?.period === this.selectedPeriodKey() ? commitments : null;
+  });
+
+  readonly summary = computed<MonthlyCommitmentsSummary>(() => {
+    const report = this.reportCommitments();
+    if (!report) return this.scheduledStore.monthlyCommitmentsSummary();
+
+    return {
+      totalIncome: report.monthlyIncome,
+      totalExpenses: report.monthlyExpenses,
+      netProjectedImpact: report.netProjectedImpact,
+    };
+  });
+
+  readonly projectedBalance = computed(() => this.summary().netProjectedImpact);
+  readonly commitmentPercentage = computed(
+    () =>
+      this.reportCommitments()?.incomeCommitmentPercentage ??
+      this.scheduledStore.incomeCommitmentPercentage(),
+  );
   readonly hasFilters = computed(
     () =>
       this.scheduledStore.searchQuery().trim().length > 0 ||
@@ -119,15 +148,31 @@ export class ScheduledTransactionsComponent {
       : 'expense',
   );
 
-  readonly chartDistributionData = computed<DistributionChartItem[]>(() =>
-    this.distributionItems().map((item) => ({
+  readonly chartDistributionData = computed<DistributionChartItem[]>(() => {
+    const report = this.reportCommitments();
+    if (report) {
+      const items =
+        this.distributionType() === ScheduledTransactionTypeEnum.INCOME.toString()
+          ? report.incomeDistribution
+          : report.expenseDistribution;
+
+      return items.map((item) => ({
+        categoryId: item.categoryPublicId,
+        categoryName: item.displayName,
+        color: item.color ?? FALLBACK_CATEGORY_COLOR,
+        amount: item.amount,
+        percentage: item.percentage,
+      }));
+    }
+
+    return this.distributionItems().map((item) => ({
       categoryId: item.categoryId,
       categoryName: item.categoryName,
       color: item.categoryColor,
       amount: item.totalAmount,
       percentage: item.percentage,
-    })),
-  );
+    }));
+  });
 
   readonly chartTotalAmount = computed(() =>
     this.distributionType() === ScheduledTransactionTypeEnum.INCOME.toString()
@@ -189,6 +234,8 @@ export class ScheduledTransactionsComponent {
       const period = this.selectedPeriodKey();
       this.scheduledStore.loadScheduledTransactionsForPeriod(period);
     });
+
+    effect(() => this.reportsStore.loadScheduledCommitments(this.selectedPeriodKey()));
   }
 
   openCreate(): void {

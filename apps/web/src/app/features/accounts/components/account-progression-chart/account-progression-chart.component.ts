@@ -41,6 +41,7 @@ interface Period {
 export class AccountProgressionChartComponent {
   readonly account = input.required<Account>();
   readonly movements = input.required<Movement[]>();
+  readonly points = input<ProgressionPoint[] | null>(null);
   readonly period = input<Period>({
     month: new Date().getMonth() + 1,
     year: new Date().getFullYear(),
@@ -62,7 +63,11 @@ export class AccountProgressionChartComponent {
       )}.`,
   );
 
-  protected readonly progression = computed<ProgressionPoint[]>(() => {
+  protected readonly progression = computed<ProgressionPoint[]>(
+    () => this.points() ?? this.localProgression(),
+  );
+
+  private readonly localProgression = computed<ProgressionPoint[]>(() => {
     const {id: accountId, currentBalance} = this.account();
     const period = this.period();
     const relevant = this.movements().filter(

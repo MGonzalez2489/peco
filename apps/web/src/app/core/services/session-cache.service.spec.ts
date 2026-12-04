@@ -6,6 +6,7 @@ import {CatalogStore} from '../stores/catalog.store';
 import {GlobalPeriodStore} from '../stores/global-period.store';
 import {MovementsStore} from '../stores/movements.store';
 import {PeriodSnapshotsStore} from '../stores/period-snapshots.store';
+import {ReportsStore} from '../stores/reports.store';
 import {ScheduledTransactionsStore} from '../stores/scheduled-transactions.store';
 import {SessionCacheService} from './session-cache.service';
 import {SessionStateService} from './session-state.service';
@@ -17,6 +18,7 @@ describe('SessionCacheService', () => {
   let movements: InstanceType<typeof MovementsStore>;
   let scheduled: InstanceType<typeof ScheduledTransactionsStore>;
   let snapshots: InstanceType<typeof PeriodSnapshotsStore>;
+  let reports: InstanceType<typeof ReportsStore>;
   let globalPeriod: InstanceType<typeof GlobalPeriodStore>;
 
   beforeEach(() => {
@@ -30,6 +32,7 @@ describe('SessionCacheService', () => {
     movements = TestBed.inject(MovementsStore);
     scheduled = TestBed.inject(ScheduledTransactionsStore);
     snapshots = TestBed.inject(PeriodSnapshotsStore);
+    reports = TestBed.inject(ReportsStore);
     globalPeriod = TestBed.inject(GlobalPeriodStore);
   });
 
@@ -40,6 +43,7 @@ describe('SessionCacheService', () => {
       vi.spyOn(movements, 'reset'),
       vi.spyOn(scheduled, 'reset'),
       vi.spyOn(snapshots, 'reset'),
+      vi.spyOn(reports, 'reset'),
       vi.spyOn(globalPeriod, 'resetToCurrentPeriod'),
     ];
     const reloads = [

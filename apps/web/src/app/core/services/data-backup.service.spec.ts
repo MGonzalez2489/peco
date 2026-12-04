@@ -307,7 +307,7 @@ describe('DataBackupService selective import', () => {
     );
 
     expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toBe(before);
-    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toContain('"light"');
+    expect(userPreferencesStore.theme()).toBe('light');
   });
 
   it('fills missing preference sections from the current device on import', async () => {

@@ -84,12 +84,12 @@ describe('UserPreferencesSettingsComponent', () => {
     expect(labels).toEqual(['Claro', 'Oscuro', 'Sistema']);
   });
 
-  it('updates the store, the document theme and localStorage on selection', () => {
+  it('updates the store and the document theme on selection without device persistence', () => {
     selectTheme('Oscuro');
 
     expect(store.theme()).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toContain('"dark"');
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toBeNull();
     expect(themeTrigger().textContent).toContain('Oscuro');
   });
 
@@ -110,15 +110,13 @@ describe('UserPreferencesSettingsComponent', () => {
     expect(toggle.checked).toBe(false);
   });
 
-  it('toggles hideBalance in the store and persists it immediately', () => {
+  it('toggles hideBalance in the store without device persistence', () => {
     hideBalanceToggle().click();
     fixture.detectChanges();
 
     expect(store.hideBalance()).toBe(true);
     expect(hideBalanceToggle().checked).toBe(true);
-
-    const stored = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences) ?? '{}');
-    expect(stored.accounts.hideBalance).toBe(true);
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toBeNull();
   });
 
   it('reflects a hideBalance change made outside the view', () => {
@@ -140,15 +138,13 @@ describe('UserPreferencesSettingsComponent', () => {
     expect(toggle.checked).toBe(true);
   });
 
-  it('toggles hideReversal in the store and persists it immediately', () => {
+  it('toggles hideReversal in the store without device persistence', () => {
     hideReversalToggle().click();
     fixture.detectChanges();
 
     expect(store.hideReversal()).toBe(false);
     expect(hideReversalToggle().checked).toBe(false);
-
-    const stored = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences) ?? '{}');
-    expect(stored.movements.hideReversal).toBe(false);
+    expect(localStorage.getItem(LOCAL_STORAGE_KEYS.userPreferences)).toBeNull();
   });
 
   it('reflects a hideReversal change made outside the view', () => {

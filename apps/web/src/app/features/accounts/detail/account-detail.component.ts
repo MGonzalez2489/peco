@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   linkedSignal,
   signal,
@@ -14,6 +15,7 @@ import {Account, Movement, SelectOption} from '@core/models';
 import {AccountsStore} from '@core/stores/accounts.store';
 import {GlobalPeriodStore} from '@core/stores/global-period.store';
 import {MovementsStore} from '@core/stores/movements.store';
+import {ReportsStore} from '@core/stores/reports.store';
 import {formatCentsToCurrency, getCreditUsage, toAccountOption, toPeriod} from '@core/utils';
 import {
   AppIconComponent,
@@ -49,6 +51,7 @@ export class AccountDetailComponent {
   readonly accountsStore = inject(AccountsStore);
   readonly movementsStore = inject(MovementsStore);
   private readonly globalPeriodStore = inject(GlobalPeriodStore);
+  private readonly reportsStore = inject(ReportsStore);
 
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -102,6 +105,13 @@ export class AccountDetailComponent {
     this.movementsStore.movementsForAccount(this.id() ?? ''),
   );
 
+  /** Server balance series for the active account and period, when loaded. */
+  readonly reportProgressionPoints = computed(() => {
+    const account = this.account();
+    if (!account) return null;
+    return this.reportsStore.accountProgressionPointsFor()(account.id, this.selectedPeriodKey());
+  });
+
   readonly filteredTransactions = computed(() =>
     this.accountMovements().filter(
       (movement) => toPeriod(movement.date) === this.selectedPeriodKey(),
@@ -129,6 +139,15 @@ export class AccountDetailComponent {
     const account = this.account();
     return account ? getCreditUsage(account) : null;
   });
+
+  constructor() {
+    effect(() => {
+      const account = this.account();
+      const period = this.selectedPeriodKey();
+      if (!account) return;
+      this.reportsStore.loadAccountProgression(account.id, period);
+    });
+  }
 
   openMovementDetail(movement: Movement): void {
     this.selectedMovement.set(movement);
